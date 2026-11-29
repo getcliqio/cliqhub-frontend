@@ -111,7 +111,7 @@ describe('Shell nav', () => {
 describe('Inbox · events', () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	it('one inbox call scoped to the org; filters map to event types (no HUGs filter); row links', async () => {
+	it('one inbox call scoped to the org; filters map to event types (Hugs: a Hug’s events); row links', async () => {
 		const calls = route_fetch();
 		render_page('/inbox?org=measureone');
 		await screen.findByTestId('inbox-item-a');
@@ -120,12 +120,14 @@ describe('Inbox · events', () => {
 		expect(reads()[0].body).toEqual({ limit: 50, org_id: ORG_A });
 		expect(within(screen.getByTestId('inbox-item-a')).getByRole('link', { name: 'Investigate' })).toHaveAttribute('href', '/o/measureone/realms/prod-us/runs/run-1');
 		expect(screen.getByTestId('inbox-item-b')).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: 'HUGs' })).toBeNull();
+
 		const why = within(screen.getByTestId('inbox-item-a')).getByRole('link', { name: 'Why did I get this?' });
 		expect(why.getAttribute('href')).toBe('/notifications?tab=check&org=measureone&realm=r-prod&event=run.failed');
 
 		fireEvent.click(screen.getByRole('button', { name: 'Delivery problems' }));
 		await waitFor(() => expect(reads().at(-1)!.body).toEqual({ limit: 50, org_id: ORG_A, types: ['notification.failed'] }));
+		fireEvent.click(screen.getByRole('button', { name: 'Hugs' }));
+		await waitFor(() => expect(reads().at(-1)!.body).toEqual({ limit: 50, org_id: ORG_A, types: ['hug.asked', 'hug.reminded', 'hug.answered', 'hug.closed', 'hug.expired', 'hug.cancelled'] }));
 	});
 
 	it('shows older pages with the cursor', async () => {
@@ -170,5 +172,11 @@ describe('inbox helpers', () => {
 		expect(inbox_kind('daemon.offline')).toBe('daemon');
 		expect(inbox_action(item('d', { event: 'daemon.offline', run_id: null }))).toEqual({ label: 'Open realm', href: '/o/measureone/realms/prod-us/inbox' });
 		expect(inbox_action(item('x', { realm_slug: null, org_slug: null, run_id: null, event: 'auth.api_key_created' }))).toBeNull();
+	});
+
+	it('a Hug’s item opens the Hug in CliqHub: Answer while it waits on you, Open Hug once done or for news', () => {
+		expect(inbox_action(item('h1', { event: 'hug.asked', hug_id: 'hug-9' }))).toEqual({ label: 'Answer', href: '/hugs/hug-9' });
+		expect(inbox_action(item('h2', { event: 'hug.reminded', hug_id: 'hug-9', done: true }))).toEqual({ label: 'Open Hug', href: '/hugs/hug-9' });
+		expect(inbox_action(item('h3', { event: 'hug.answered', hug_id: 'hug-9' }))).toEqual({ label: 'Open Hug', href: '/hugs/hug-9' });
 	});
 });

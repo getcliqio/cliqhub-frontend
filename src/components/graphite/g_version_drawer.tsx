@@ -4,6 +4,7 @@
  * realm's own version again re-installs it on the online daemons. Opened from the team's page in
  * a realm.
  */
+import { hug_warning_text } from '@/lib/realm_teams';
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useAuthFetch } from '@/lib/auth_context';
@@ -45,17 +46,20 @@ export function Version_drawer({ realm_id, row, on_close, on_done }: { realm_id:
 		if (!row.team_id || !version_id) { set_error('This version can’t be picked right now. Reload the page and try again.'); return; }
 		set_busy(true);
 		set_error(null);
+		let warned: string | null = null;
 		try {
 			const res = await auth_fetch('/v1/realms/add_team', { method: 'POST', body: JSON.stringify({ realm_id, team_id: row.team_id, version_id }) });
 			const payload = await res.json().catch(() => null);
 			if (!res.ok || !payload?.ok) { set_error(api_message(payload, 'Request failed')); return; }
+			warned = hug_warning_text(payload?.hug_channel_warnings ?? payload?.data?.hug_channel_warnings);
 		} catch {
 			set_error('Network error — check your connection.');
 			return;
 		} finally {
 			set_busy(false);
 		}
-		await on_done(chosen === row.version ? `${row.label} ${chosen} re-installed on the online daemons.` : `${row.label}: this realm now runs ${chosen}. Online daemons install it now; others when they connect.`, chosen);
+		const check = warned ? ` Check its Hug channels — ${warned}.` : '';
+		await on_done(chosen === row.version ? `${row.label} ${chosen} re-installed on the online daemons.${check}` : `${row.label}: this realm now runs ${chosen}. Online daemons install it now; others when they connect.${check}`, chosen);
 	}
 	return (
 		<div className="fixed inset-0 z-50 flex justify-end bg-[var(--g-backdrop)]" role="dialog" aria-label={`Version of ${row.label}`} onMouseDown={(e) => { if (e.target === e.currentTarget) on_close(); }}>

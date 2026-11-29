@@ -256,6 +256,18 @@ describe('Build › Teams list', () => {
 		expect(await screen.findByText(/added to sandbox/)).toBeInTheDocument();
 	});
 
+	it('installing says which of its Hug channel names don’t resolve in the realm (a warning; it still installs)', async () => {
+		window.localStorage.setItem('cliqhub.last_org', 'acme-labs');
+		route_fetch(() => ({}), () => new Response(JSON.stringify({ ok: true, data: { installed: [{ realm_id: 'r-sand', realm_slug: 'sandbox', hug_channel_warnings: [{ team: '@measureone/feature-dev-js', phase: 'review', name: 'devops', problem: 'unknown' }] }] } })));
+		render_at('/teams');
+		const row = await screen.findByTestId('team-measureone/feature-dev-js');
+		fireEvent.click(within(row).getByRole('button', { name: 'Install ▾' }));
+		const dlg = screen.getByRole('dialog', { name: 'Install @measureone/feature-dev-js' });
+		fireEvent.click(within(dlg).getByRole('checkbox', { name: /sandbox/ }));
+		fireEvent.click(within(dlg).getByRole('button', { name: 'Install' }));
+		expect(await screen.findByText(/Check its Hug channels — sandbox: devops doesn’t exist in this realm \(review\)/)).toBeInTheDocument();
+	});
+
 	it('flat by default with Uses · Used by; Tree shows top-level teams, sub-teams nested with versions and markers (S9)', async () => {
 		const calls = route_fetch();
 		const base = list_data();

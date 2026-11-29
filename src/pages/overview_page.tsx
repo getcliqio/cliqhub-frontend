@@ -237,7 +237,7 @@ export function Overview_view({ data }: { data: Overview_data }) {
 			<div className="grid gap-3.5 xl:grid-cols-[1.5fr_1fr]">
 				<section className="flex flex-col items-start gap-2 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] px-4 py-4" aria-labelledby="needs-h" data-testid="hugs-in-gethugs">
 					<h2 id="needs-h" className="text-[15px] font-semibold">HUGs</h2>
-					<p className="text-[12.5px] text-[var(--g-ink-3)]">Reviews, and agents asking you a question, are answered in getHugs — it tells you when one is waiting.</p>
+					<p className="text-[12.5px] text-[var(--g-ink-3)]">Reviews, and agents asking you a question, are answered in getHugs — CliqHub tells you when one is waiting.</p>
 					<Link to="/hugs" className="text-[12.5px] font-semibold text-[var(--g-acc)] hover:underline">Open your HUGs →</Link>
 				</section>
 

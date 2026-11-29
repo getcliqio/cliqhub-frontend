@@ -441,6 +441,12 @@ describe('Settings page', () => {
 		fireEvent.click(within(runs).getByRole('switch', { name: 'Run completed about my runs' }));
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', person_settings: [{ scope: 'my_runs', event: 'run.completed', state: 'on' }] } }));
 
+		// Hugs: each on unless switched off; off is mine.
+		const hugs = screen.getByTestId('hug-events');
+		expect(within(hugs).getByRole('switch', { name: 'Hug asked for me' })).toHaveAttribute('aria-checked', 'true');
+		fireEvent.click(within(hugs).getByRole('switch', { name: 'Hug reminder for me' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', person_settings: [{ scope: 'all', event: 'hug.reminded', state: 'off' }] } }));
+
 		const reach = screen.getByTestId('reaches-me');
 		expect(within(reach).getByText('All realm members')).toBeInTheDocument();
 		expect(within(reach).queryByText(/@/)).toBeNull();

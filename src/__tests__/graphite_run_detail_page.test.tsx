@@ -104,7 +104,7 @@ describe('Graphite run detail', () => {
 	it("a phase that asked people more than once lists its rounds, each linked to its Hug (e2e: a log of the iterations)", async () => {
 		const hug_rounds = [
 			{ id: 'h-0', title: 'Review: match', phase: 'match', round: 1, status: 'closed', outcome: 'Rejected by Elan', created_at: 1, closed_at: 2 },
-			{ id: 'h-1', title: 'Review: match', phase: 'match', round: 2, status: 'open', outcome: null, created_at: 3, closed_at: null },
+			{ id: 'h-1', title: 'Review: match', phase: 'match', round: 2, status: 'open', outcome: null, created_at: 3, closed_at: null, not_asked: [{ name: 'lee', via: 'reviewers' }] },
 			{ id: 'h-9', title: 'Ask', phase: 'fetch', round: 1, status: 'closed', outcome: 'Answered by Ann', created_at: 1, closed_at: 2 },
 		];
 		route_fetch({ ...run_detail(), hug_rounds } as never);
@@ -116,6 +116,8 @@ describe('Graphite run detail', () => {
 		expect(lines[0]).toHaveTextContent('Round 1 · Rejected by Elan');
 		expect(lines[0]).toHaveTextContent('Round 2 · waiting');
 		expect(within(lines[0]!).getByRole('link', { name: 'round 1' })).toHaveAttribute('href', '/hugs/h-0');
+		// Its channels led to someone outside the realm: a warning (PLAN-gethugs-partner-notifications.md).
+		expect(screen.getByTestId('hug-not-asked')).toHaveTextContent('Not asked: lee — not in this realm (via reviewers)');
 		// The row says how many times it asked.
 		expect(phase_row('match')).toHaveTextContent('2 rounds');
 	});

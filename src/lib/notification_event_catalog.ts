@@ -42,6 +42,19 @@ const REALM_GROUPS: Event_group[] = [
 		],
 	},
 	{
+		// A Hug's life, in getHugs' words (PLAN-gethugs-partner-notifications.md): for channels kept for awareness.
+		value: 'hug.*',
+		label: 'All Hugs',
+		children: [
+			{ value: 'hug.asked', label: 'Hug asked' },
+			{ value: 'hug.reminded', label: 'Hug reminder' },
+			{ value: 'hug.answered', label: 'Hug answered' },
+			{ value: 'hug.closed', label: 'Hug closed' },
+			{ value: 'hug.expired', label: 'Hug expired' },
+			{ value: 'hug.cancelled', label: 'Hug cancelled' },
+		],
+	},
+	{
 		value: 'daemon.*',
 		label: 'All daemons',
 		children: [

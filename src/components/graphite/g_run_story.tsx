@@ -215,6 +215,8 @@ function Phase_body({ p, s, ...x }: Story_props & { p: Run_detail_phase; s: stri
 	const own_artifacts = x.artifacts.filter((a) => a.phase === p.phase && a.kind !== 'output' && a.kind !== 'phase_output' && a.kind !== 'handoff');
 	const open_hug = WAITING.has(s) ? x.hugs.find((h) => h.phase === p.phase) : undefined;
 	const rounds = x.rounds.get(p.phase) ?? [];
+	// Who its latest Hug's channels led to but couldn't ask (not in this realm): a warning for now.
+	const not_asked = rounds.at(-1)?.not_asked ?? [];
 	const kids = x.children.get(p.phase) ?? [];
 	const tel_sub = x.telemetry?.phases.find((t) => t.name === p.phase)?.sub_runs ?? [];
 	const earlier = p.previous_attempts ?? [];
@@ -223,6 +225,12 @@ function Phase_body({ p, s, ...x }: Story_props & { p: Run_detail_phase; s: stri
 	return (
 		<div className="flex cursor-default flex-col gap-2.5 pb-3 pl-[34px] pr-1 pt-1" onClick={(e) => e.stopPropagation()} data-testid="phase-open">
 			{open_hug ? <Hug_box hug_id={open_hug.id} title={open_hug.title} /> : null}
+			{not_asked.length ? (
+				<p role="note" className="rounded-md border border-[var(--g-warn-line)] bg-[var(--g-warn-soft)] px-2.5 py-1.5 text-[12px]" data-testid="hug-not-asked">
+					Not asked: {not_asked.map((n) => n.name).filter((v, i, a) => a.indexOf(v) === i).join(', ')} — not in this realm
+					<span className="text-[var(--g-ink-3)]"> (via {[...new Set(not_asked.map((n) => n.via))].join(', ')})</span>
+				</p>
+			) : null}
 			{FAILED.has(s) ? (
 				<Fail_box
 					p={p} def={def} routed={routed_by_me.length ? routed_by_me : routed_here} run_state={x.run_state}

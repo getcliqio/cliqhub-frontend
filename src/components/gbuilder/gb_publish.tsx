@@ -8,6 +8,7 @@
  * Writes: the builder's draft is saved (`teams/create` on a first publish, then its changed files), then
  * `/v1/teams/publish` publishes that draft, then `/v1/realms/add_team` (the team and new version by id) per ticked realm.
  */
+import { hug_warning_text } from '@/lib/realm_teams';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth, useAuthFetch } from '@/lib/auth_context';
@@ -76,7 +77,7 @@ export function Gb_publish({ team, baseline, problems, draft_team_id, save_draft
 	const [upgrade, set_upgrade] = useState<Set<string>>(new Set());
 	const [busy, set_busy] = useState(false);
 	const [error, set_error] = useState<string | null>(null);
-	const [done, set_done] = useState<{ version: string; upgraded: string[]; failed: string[] } | null>(null);
+	const [done, set_done] = useState<{ version: string; upgraded: string[]; failed: string[]; warned: string[] } | null>(null);
 
 	useEffect(() => {
 		let live = true;
@@ -139,15 +140,17 @@ export function Gb_publish({ team, baseline, problems, draft_team_id, save_draft
 			const v = String(p.data?.version ?? version);
 			// The realms move to the version just published, by id (PLAN-team-bundle S4.1).
 			const published = { team_id: String(p.data?.id ?? ''), version_id: String(p.data?.version_id ?? '') };
-			const upgraded: string[] = []; const failed: string[] = [];
+			const upgraded: string[] = []; const failed: string[] = []; const warned: string[] = [];
 			for (const i of installs.filter((x) => upgrade.has(x.realm_id))) {
 				const r = published.team_id && published.version_id
 					? await auth_fetch('/v1/realms/add_team', { method: 'POST', body: JSON.stringify({ realm_id: i.realm_id, ...published }) }).catch(() => null)
 					: null;
 				const rp = r ? await r.json().catch(() => null) : null;
 				(r?.ok && rp?.ok ? upgraded : failed).push(i.realm_slug);
+				const t = r?.ok && rp?.ok ? hug_warning_text(rp?.hug_channel_warnings ?? rp?.data?.hug_channel_warnings) : null;
+				if (t) warned.push(`${i.realm_slug}: ${t}`);
 			}
-			set_done({ version: v, upgraded, failed });
+			set_done({ version: v, upgraded, failed, warned });
 			on_published(v, draft, listed ? 'public' : 'private');
 		} catch {
 			set_error('Network error — try again.');
@@ -170,6 +173,7 @@ export function Gb_publish({ team, baseline, problems, draft_team_id, save_draft
 						<h3 className="mt-3 text-[18px] font-semibold">v{done.version} is live</h3>
 						{done.upgraded.length ? <p className="mt-1 text-[13px] text-[var(--g-ink-3)]">Upgraded {done.upgraded.join(', ')}.</p> : null}
 						{done.failed.length ? <p role="alert" className="mt-1 text-[13px] text-[var(--g-bad)]">Couldn’t upgrade {done.failed.join(', ')} — retry from the team’s Installs tab.</p> : null}
+						{done.warned.length ? <p role="note" className="mt-1 text-[13px] text-[var(--g-warn-text)]" data-testid="hug-channel-warnings">Check its Hug channels — {done.warned.join(' · ')}.</p> : null}
 						<p className="g-mono mt-3 text-[12px] text-[var(--g-ink-3)]">cliq team install @{scope}/{slug}</p>
 						<div className="mt-5 flex justify-center gap-2">
 							<button type="button" onClick={on_close} className="rounded-md border border-[var(--g-line)] px-3 py-1.5 text-[13px]">Keep editing</button>

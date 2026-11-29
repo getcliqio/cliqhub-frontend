@@ -157,6 +157,8 @@ const LABELS: Record<string, string> = {
 	'invite.org.expired': 'Invite expired', 'invite.realm.expired': 'Realm invite expired', 'invite.owner.expired': 'Owner invite expired',
 	'invite.org.revoked': 'Invite revoked', 'invite.realm.revoked': 'Realm invite revoked', 'invite.owner.revoked': 'Owner invite revoked',
 	'org.abandoned': 'Org abandoned',
+	'hug.asked': 'Hug asked', 'hug.reminded': 'Hug reminder', 'hug.answered': 'Hug answered', 'hug.closed': 'Hug closed',
+	'hug.expired': 'Hug expired', 'hug.cancelled': 'Hug cancelled',
 	'user.setup.sent': 'Set-password email sent', 'user.password_reset.sent': 'Password reset sent', 'user.password.changed': 'Password changed',
 	'*': 'Every event',
 };

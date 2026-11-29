@@ -20,6 +20,10 @@ export interface Inbox_item {
 	phase: string | null;
 	channel_id: string | null;
 	original_event: string | null;
+	/** A Hug's item (`hug.*`): the Hug it's about. */
+	hug_id?: string | null;
+	/** It needs nothing more (a Hug's item: you answered, or the Hug ended). */
+	done?: boolean;
 	at: number;
 }
 
@@ -76,6 +80,11 @@ const realm_base = (i: Inbox_item) => (i.org_slug && i.realm_slug ? `/o/${i.org_
 
 /** The one action a row offers, or null when there is nothing to open. */
 export function inbox_action(i: Inbox_item): { label: string; href: string } | null {
+	// A Hug's item opens the Hug in CliqHub: to answer while it waits on you, else to see it.
+	if (i.event.startsWith('hug.') && i.hug_id) {
+		const waiting = !i.done && (i.event === 'hug.asked' || i.event === 'hug.reminded');
+		return { label: waiting ? 'Answer' : 'Open Hug', href: `/hugs/${encodeURIComponent(i.hug_id)}` };
+	}
 	const kind = inbox_kind(i.event);
 	const realm = realm_base(i);
 	const run = realm && i.run_id ? `${realm}/runs/${encodeURIComponent(i.run_id)}` : null;
@@ -90,12 +99,16 @@ export function inbox_action(i: Inbox_item): { label: string; href: string } | n
 	return run ? { label: 'Open run', href: run } : realm ? { label: 'Open realm', href: `${realm}/inbox` } : null;
 }
 
+/** A Hug's events, as CliqHub tells people about them (getHugs' words; PLAN-gethugs-partner-notifications.md). */
+export const HUG_EVENTS = ['hug.asked', 'hug.reminded', 'hug.answered', 'hug.closed', 'hug.expired', 'hug.cancelled'];
+
 /** Filter chips → exact Core event types. */
 export const INBOX_FILTERS: Array<{ id: string; label: string; types: string[] }> = [
 	{ id: 'failures', label: 'Failures', types: ['run.failed', 'run.crashed', 'phase.failed', 'phase.timed_out'] },
 	{ id: 'runs', label: 'Runs', types: ['run.started', 'run.resumed', 'run.completed', 'run.cancelled'] },
 	{ id: 'daemons', label: 'Daemons', types: ['daemon.enrolled', 'daemon.removed', 'daemon.online', 'daemon.offline', 'daemon.outbox.dead', 'daemon.outbox.recovered'] },
 	{ id: 'delivery', label: 'Delivery problems', types: ['notification.failed'] },
+	{ id: 'hugs', label: 'Hugs', types: HUG_EVENTS },
 ];
 
 export function day_label(ms: number, now: number = Date.now()): string {

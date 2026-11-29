@@ -301,6 +301,16 @@ type Person_change = Array<{ scope: 'my_runs' | 'all'; event: string; state: 'on
 
 const ROW_CLS = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_44px] items-center gap-3 border-b border-[var(--g-line-2)] px-4 py-2.5 last:border-b-0';
 
+/** A Hug's events, in getHugs' words, each with what it means for you (PLAN-gethugs-partner-notifications.md). */
+const HUG_EVENT_ROWS: Array<{ event: string; line: string }> = [
+	{ event: 'hug.asked', line: 'A Hug asks for your input.' },
+	{ event: 'hug.reminded', line: 'A Hug you haven’t answered yet is still waiting.' },
+	{ event: 'hug.answered', line: 'Someone answered a Hug you were asked.' },
+	{ event: 'hug.closed', line: 'A Hug you were asked was closed, with its outcome.' },
+	{ event: 'hug.expired', line: 'A Hug you were asked expired.' },
+	{ event: 'hug.cancelled', line: 'A Hug you were asked was cancelled.' },
+];
+
 /**
  * The person layer (PLAN-notification-layers D): "Runs I start" — about runs I started, one switch per event — and
  * "What reaches me" — each event that comes to me, with what it comes through; one switch for me everywhere I'm a
@@ -337,7 +347,8 @@ function Person_layer({ person, save }: { person: Person; save: (c: Person_chang
 	const mine_on = person.settings.filter((s) => s.scope === 'all' && s.state === 'on' && !reach.has(s.event)).map((s) => s.event);
 	const mine_off = person.settings.filter((s) => s.scope === 'all' && s.state === 'off' && !reach.has(s.event)).map((s) => s.event);
 	const reach_rows = [...person.reaches_me.map((r) => r.event), ...mine_on, ...mine_off];
-	const addable = (types ?? []).filter((t) => !reach_rows.includes(t));
+	// A Hug's events have their own section (they come to you because a Hug asks you, not from a channel).
+	const addable = (types ?? []).filter((t) => !reach_rows.includes(t) && !t.startsWith('hug.'));
 
 	return (
 		<>
@@ -354,6 +365,24 @@ function Person_layer({ person, save }: { person: Person; save: (c: Person_chang
 								<div className="min-w-0"><b className="block text-[13px] font-semibold">{event_label(e)}</b><span className="g-mono text-[11px] text-[var(--g-ink-3)]">{e}</span></div>
 								<span />
 								<Switch on={on} label={`${event_label(e)} about my runs`} disabled={busy} on_change={(next) => void apply([{ scope: 'my_runs', event: e, state: next ? 'on' : 'off' }], `${event_label(e)} about your runs is ${next ? 'on' : 'off'}.`)} />
+							</div>
+						);
+					})}
+				</div>
+			</section>
+			<section aria-label="Hugs" className="flex flex-col gap-2 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] p-5" data-testid="hug-events">
+				<div>
+					<h2 className="text-[15px] font-semibold">Hugs</h2>
+					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">When a Hug asks you, CliqHub tells you — the way you chose above. Switch one off and it stops for you only.</p>
+				</div>
+				<div className="overflow-hidden rounded-md border border-[var(--g-line)]">
+					{HUG_EVENT_ROWS.map(({ event: e, line }) => {
+						const on = state('all', e) !== 'off';
+						return (
+							<div key={e} className={`${ROW_CLS} ${on ? '' : 'opacity-60'}`} data-testid={`hug-event-${e}`}>
+								<div className="min-w-0"><b className="block text-[13px] font-semibold">{event_label(e)}</b><span className="text-[12px] text-[var(--g-ink-3)]">{line}</span></div>
+								<span />
+								<Switch on={on} label={`${event_label(e)} for me`} disabled={busy} on_change={(next) => void apply([{ scope: 'all', event: e, state: next ? null : 'off' }], `${event_label(e)} is ${next ? 'on' : 'off'} for you.`)} />
 							</div>
 						);
 					})}

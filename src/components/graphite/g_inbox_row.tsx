@@ -43,7 +43,7 @@ export function Inbox_row({ item, is_new, compact = false, show_realm_org = fals
 	const action = inbox_action(item);
 	const title = item.title || item.event;
 	return (
-		<div className={`grid grid-cols-[8px_auto_minmax(0,1fr)_auto] items-start gap-3 border-b border-[var(--g-line-2)] px-4 py-3 last:border-b-0 ${is_new ? 'bg-[rgba(139,92,246,.04)]' : ''}`} data-testid={`inbox-item-${item.id}`} data-new={is_new || undefined}>
+		<div className={`grid grid-cols-[8px_auto_minmax(0,1fr)_auto] items-start gap-3 border-b border-[var(--g-line-2)] px-4 py-3 last:border-b-0 ${is_new ? 'bg-[rgba(139,92,246,.04)]' : ''} ${item.done ? 'opacity-60' : ''}`} data-testid={`inbox-item-${item.id}`} data-new={is_new || undefined} data-done={item.done || undefined}>
 			<span className={`mt-3 h-[7px] w-[7px] rounded-full ${is_new ? 'bg-[var(--g-acc)]' : ''}`} aria-label={is_new ? 'New' : undefined} role={is_new ? 'img' : undefined} />
 			<Inbox_icon kind={kind} size={compact ? 26 : 30} />
 			<div className="min-w-0">
@@ -62,6 +62,7 @@ export function Inbox_row({ item, is_new, compact = false, show_realm_org = fals
 					) : <span className="text-[11px]">Account</span>}
 					{!compact && item.team ? <span>{item.team}</span> : null}
 					{!compact && item.run_id ? <span className="g-mono">#{item.run_id.slice(0, 8)}</span> : null}
+					{item.done ? <span className="rounded border border-[var(--g-line-2)] px-1.5 py-px text-[11px]" data-testid="inbox-done">Done</span> : null}
 					{compact ? <span>{relative_time(item.at)}</span> : <span className="g-mono opacity-80">{item.event}</span>}
 				</div>
 				{extra}

@@ -52,11 +52,24 @@ describe('notification_event_catalog', () => {
 
 	it('all scope includes realm and account families', () => {
 		const groups = event_groups_for_scope('all').map((g) => g.value);
-		expect(groups).toEqual(expect.arrayContaining(['run.*', 'team.*', 'auth.*']));
+		expect(groups).toEqual(expect.arrayContaining(['run.*', 'hug.*', 'team.*', 'auth.*']));
+		// A Hug's events, in getHugs' words, for channels kept for awareness.
+		expect(event_groups_for_scope('realm').find((g) => g.value === 'hug.*')!.children.map((c) => c.value)).toEqual(['hug.asked', 'hug.reminded', 'hug.answered', 'hug.closed', 'hug.expired', 'hug.cancelled']);
 		expect(all_group_selectors('all').length).toBeGreaterThan(all_group_selectors('account').length);
 
 		const parts = partition_event_selectors(['run.*', 'team.*', 'notification.test']);
 		expect(parts.account.sort()).toEqual(['notification.test', 'team.*']);
 		expect(parts.realm).toEqual(['run.*']);
+	});
+});
+
+describe('hug_warning_text (install-time Hug channel check)', () => {
+	it('says what doesn’t resolve, per phase; nothing when all do', async () => {
+		const { hug_warning_text } = await import('@/lib/realm_teams');
+		expect(hug_warning_text([])).toBeNull();
+		expect(hug_warning_text([
+			{ team: '@acme/kyc', phase: 'review', name: 'devops', problem: 'unknown' },
+			{ team: '@acme/kyc', phase: 'approve', name: 'oncall', problem: 'not_in_realm', people: ['lee', 'kim'] },
+		])).toBe('devops doesn’t exist in this realm (review); oncall leads to lee, kim, not in this realm (approve)');
 	});
 });

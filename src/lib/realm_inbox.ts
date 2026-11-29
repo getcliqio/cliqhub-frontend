@@ -233,6 +233,8 @@ export interface Run_hug_round {
 	outcome: string | null;
 	created_at: number | null;
 	closed_at: number | null;
+	/** People its channels led to who weren't asked — not members of the realm (a warning). */
+	not_asked?: Array<{ name: string; via: string }>;
 }
 
 export interface Run_detail_data {

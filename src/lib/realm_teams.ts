@@ -57,3 +57,23 @@ export function coverage_text(r: Pick<Realm_team_row, 'installed_count' | 'onlin
 	if (!r.online_daemon_count) return 'no daemons online';
 	return `${Math.min(r.installed_count, r.online_daemon_count)}/${r.online_daemon_count}`;
 }
+
+/** A Hug channel name a team asks that doesn't resolve in a realm (checked at install; PLAN-gethugs-partner-notifications.md). */
+export interface Hug_channel_warning {
+	team: string;
+	phase: string;
+	name: string;
+	problem: 'unknown' | 'not_in_realm';
+	people?: string[];
+}
+
+/**
+ * The warnings in a sentence, or null when there are none: "devops doesn't exist in this realm (review);
+ * oncall leads to Lee, who isn't in this realm (approve)".
+ */
+export function hug_warning_text(warnings: readonly Hug_channel_warning[] | null | undefined): string | null {
+	if (!warnings?.length) return null;
+	return warnings.map((w) => w.problem === 'unknown'
+		? `${w.name} doesn’t exist in this realm (${w.phase})`
+		: `${w.name} leads to ${(w.people ?? []).join(', ')}, not in this realm (${w.phase})`).join('; ');
+}

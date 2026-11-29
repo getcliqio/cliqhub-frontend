@@ -5,6 +5,7 @@
  * shape per team). Write: `/v1/realms/add_team` (install a team from the list into one realm). A row
  * opens the team. With no org chosen it asks for one.
  */
+import { hug_warning_text, type Hug_channel_warning } from '@/lib/realm_teams';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Plus } from 'lucide-react';
@@ -125,7 +126,10 @@ export function Install_popover({
 				return;
 			}
 			const names = realm_ids.map(slug_of);
-			on_done(`${label} added to ${names.join(', ')}; their online daemons install it.`);
+			// Its Hug channel names that don't resolve where it went: a warning, not a refusal.
+			const warned = ((payload?.data?.installed ?? []) as Array<{ realm_slug: string; hug_channel_warnings?: Hug_channel_warning[] }>)
+				.flatMap((i) => { const t = hug_warning_text(i.hug_channel_warnings); return t ? [`${i.realm_slug}: ${t}`] : []; });
+			on_done(`${label} added to ${names.join(', ')}; their online daemons install it.${warned.length ? ` Check its Hug channels — ${warned.join(' · ')}.` : ''}`);
 		} catch {
 			set_err('Network error — check your connection, then try again.');
 		} finally {
