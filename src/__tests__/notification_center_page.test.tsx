@@ -342,12 +342,13 @@ describe('Notifications — channels', () => {
 		expect(within(drawer).getByLabelText('Name')).toHaveAttribute('aria-invalid', 'false');
 		expect(within(drawer).getByRole('button', { name: 'Create channel' })).toBeDisabled();
 		expect(within(drawer).getByText('Needs a destination.')).toBeInTheDocument();
-		// Email: To, Cc and Bcc; Add with no address says what's missing.
+		// Email: To only (no Cc or Bcc); Add with no address says what's missing.
 		fireEvent.change(within(drawer).getByLabelText('Add destination'), { target: { value: 'email' } });
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
 		expect(within(drawer).getByRole('alert')).toHaveTextContent('Enter at least one address.');
 		fireEvent.change(within(drawer).getByLabelText('To'), { target: { value: 'a@x.com,b@x.com ' } });
-		fireEvent.change(within(drawer).getByLabelText(/^Cc/), { target: { value: 'c@x.com' } });
+		expect(within(drawer).queryByLabelText(/^Cc/)).toBeNull();
+		expect(within(drawer).queryByLabelText(/^Bcc/)).toBeNull();
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
 		await waitFor(() => expect(within(drawer).queryByLabelText('To')).toBeNull());
 		// A second destination, then a third removed again.
@@ -366,7 +367,7 @@ describe('Notifications — channels', () => {
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Create channel' }));
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/create', body: {
 			name: 'Platform', realm_id: 'r-prod', destinations: [
-				{ type: 'email', address: 'a@x.com, b@x.com', cc: 'c@x.com' },
+				{ type: 'email', address: 'a@x.com, b@x.com' },
 				{ type: 'slack_channel', channel_id: 'C1DEPLOYS', name: 'deploys' },
 			],
 		} }));

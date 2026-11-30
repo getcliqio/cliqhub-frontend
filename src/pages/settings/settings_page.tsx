@@ -8,7 +8,7 @@
  * Org-wide settings moved: agents → /agents, channels/notifications → /notifications,
  * members/roles/Jira/A2A → Manage › Organization. Old ?tab= values redirect.
  */
-import { use_slack_orgs } from '@/components/graphite/g_slack';
+import { Slack_dm_form, use_slack_orgs, type Slack_org } from '@/components/graphite/g_slack';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { Plus } from 'lucide-react';
@@ -23,7 +23,7 @@ import { G_BTN, G_INPUT, G_PRIMARY, use_post } from '@/components/graphite/g_age
 import { Secret_reveal } from '@/components/graphite/g_secret';
 import { Sort_th, sort_rows, use_table_sort } from '@/components/graphite/g_sort';
 import { ROW_OPENS, use_row_open } from '@/components/graphite/g_row';
-import { Destinations_editor, draft_to_destination } from '@/pages/notification_center_page';
+import { draft_to_destination } from '@/pages/notification_center_page';
 import { Switch } from '@/components/graphite/g_switch';
 import { event_label } from '@/lib/notification_center';
 
@@ -286,7 +286,7 @@ function Scopes() {
 function my_label(d: Record<string, unknown>, my_email: string | null): string {
 	const host = (u: unknown) => { try { return `${new URL(String(u)).host}/…`; } catch { return String(u ?? ''); } };
 	if (d.type === 'cliqhub') return 'Your CliqHub inbox';
-	if (d.type === 'email') return d.account === true ? `${my_email ?? 'Your account email'} (your account email)` : [d.address, d.cc && `cc ${d.cc}`, d.bcc && `bcc ${d.bcc}`].filter(Boolean).join(' · ');
+	if (d.type === 'email') return d.account === true ? `${my_email ?? 'Your account email'} (your account email)` : String(d.address ?? '');
 	if (d.type === 'slack_channel') return `Slack · #${String(d.name ?? d.channel_id ?? '')}`;
 	if (d.type === 'slack_dm') return `Slack DMs · @${String(d.name ?? d.user_id ?? 'you')}`;
 	if (d.type === 'webhook' || d.type === 'http') return host(d.url);
@@ -433,6 +433,81 @@ function Person_layer({ person, save }: { person: Person; save: (c: Person_chang
 	);
 }
 
+/**
+ * How one org reaches me (PLAN-personal-destinations-per-org.md): my Slack DMs, emails and webhooks for that org — each
+ * gets only its events. `org` null: ones for orgs I've left (nothing reaches them; they can be removed).
+ */
+function Org_reach({ org, slack, rows, on_add, on_remove, only = false }: {
+	org: { id: string; name: string } | null;
+	/** Your only org: shown as part of one list, without its own heading (nothing to tell apart). */
+	only?: boolean;
+	slack: Slack_org | null;
+	rows: Array<{ i: number; type: string; label: string }>;
+	on_add: (destination: Record<string, unknown>) => Promise<string | null>;
+	on_remove: (i: number) => Promise<string | null>;
+}) {
+	const [type, set_type] = useState<'' | 'email' | 'webhook' | 'slack_dm'>('');
+	const [value, set_value] = useState('');
+	const [busy, set_busy] = useState(false);
+	const [error, set_error] = useState<string | null>(null);
+	const has_dm = rows.some((r) => r.type === 'slack_dm');
+	const reset = () => { set_type(''); set_value(''); set_error(null); };
+	async function run(f: () => Promise<string | null>) {
+		set_busy(true);
+		const err = await f();
+		set_busy(false);
+		set_error(err);
+		return err;
+	}
+	async function add() {
+		if (!org || (type !== 'email' && type !== 'webhook')) return;
+		if (!value.trim()) { set_error(type === 'email' ? 'Enter at least one address.' : 'Enter the URL.'); return; }
+		if (!await run(() => on_add({ ...draft_to_destination({ type, value }), org_id: org.id }))) reset();
+	}
+	return (
+		<div className={`flex flex-col gap-1.5 ${only ? '' : 'border-t border-[var(--g-line)] pt-3'}`} data-testid={org ? `reach-in-${org.id}` : 'reach-in-left'}>
+			{only ? null : <h3 className="text-[13px] font-semibold">{org ? <>In {org.name}</> : 'Orgs you’ve left'}</h3>}
+			{only ? null : org ? <p className="text-[11.5px] text-[var(--g-ink-3)]">These get only {org.name}’s events.</p> : <p className="text-[11.5px] text-[var(--g-ink-3)]">Nothing reaches these any more.</p>}
+			{rows.length ? (
+				<ul className="flex flex-col gap-1.5">
+					{rows.map((d) => (
+						<li key={d.i} className="flex items-center gap-2 rounded-md border border-[var(--g-line)] px-2.5 py-1.5 text-[13px]">
+							<span className="min-w-0 flex-1 truncate">{d.label}{d.type === 'slack_dm' && slack ? <span className="text-[var(--g-ink-3)]"> · {slack.team}</span> : null}</span>
+							<button type="button" disabled={busy} onClick={() => void run(() => on_remove(d.i))} className={G_BTN} aria-label={`Remove ${d.label}${org ? ` in ${org.name}` : ''}`}>Remove</button>
+						</li>
+					))}
+				</ul>
+			) : null}
+			{org ? (
+				<div className="flex flex-col gap-2">
+					<select aria-label={`Add destination in ${org.name}`} value={type} onChange={(e) => { set_type(e.target.value as typeof type); set_value(''); set_error(null); }} className={G_INPUT}>
+						<option value="">+ Add destination…</option>
+						<option value="email">Email — To one or more addresses</option>
+						<option value="webhook">Webhook — Send to another tool</option>
+						{slack && !has_dm ? <option value="slack_dm">Slack DMs — Messages from CliqHub’s Slack app, to you</option> : null}
+					</select>
+					{!slack && !has_dm ? <p className="text-[12px] text-[var(--g-ink-3)]">Slack isn’t connected in {org.name}. An org admin connects it in Org settings › Slack.</p> : null}
+					{type === 'email' || type === 'webhook' ? (
+						<div className="flex flex-wrap items-end gap-2">
+							<label className="min-w-[220px] flex-1 text-[12px]">
+								<span className="mb-1 block text-[var(--g-ink-3)]">{type === 'email' ? 'To' : 'URL'}</span>
+								<input autoFocus value={value} onChange={(e) => { set_value(e.target.value); set_error(null); }} onKeyDown={(e) => { if (e.key === 'Enter') void add(); }}
+									placeholder={type === 'email' ? 'me@example.com, oncall@example.com' : 'https://…'} className={G_INPUT} />
+							</label>
+							<button type="button" disabled={busy} onClick={() => void add()} className={G_PRIMARY}>{busy ? 'Adding…' : 'Add'}</button>
+							<button type="button" onClick={reset} className={G_BTN}>Cancel</button>
+						</div>
+					) : null}
+					{type === 'slack_dm' && slack ? (
+						<Slack_dm_form orgs={[slack]} on_add={async (org_id, user_id) => { const err = await on_add(draft_to_destination({ type: 'slack_dm', value: org_id, ...(user_id ? { user_id } : {}) })); if (!err) reset(); return err; }} />
+					) : null}
+				</div>
+			) : null}
+			{error ? <p role="alert" className="text-[12.5px] text-[var(--g-bad)]">{error}</p> : null}
+		</div>
+	);
+}
+
 /** Settings › Notifications — how to reach me (my personal channel), and what reaches me. */
 function My_notifications() {
 	const { user } = useAuth();
@@ -443,7 +518,25 @@ function My_notifications() {
 	const read = use_bff_read<Array<{ id: string; name: string; destinations: Array<Record<string, unknown>>; person?: Person }>>('/v1/notification_channels/get', { mine: true }, { fallback_error: 'Could not load your notification settings.' });
 	const mine = read.data?.[0] ?? null;
 	const [msg, set_msg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
-	const items = (mine?.destinations ?? []).map((d) => ({ type: String(d.type), label: my_label(d, user?.email ?? null) }));
+	// Everywhere: in-app and your account email — they're you. Everything that leaves CliqHub names its org.
+	const all = (mine?.destinations ?? []).map((d, i) => ({ d, i }));
+	const org_of = (d: Record<string, unknown>) => (typeof d.org_id === 'string' && d.org_id ? d.org_id : null);
+	const everywhere = all.filter(({ d }) => !org_of(d));
+	const has_account_email = everywhere.some(({ d }) => d.type === 'email' && d.account === true);
+	const my_orgs = (overview.data?.orgs ?? []).filter((o) => o.status === 'ok');
+	const row = ({ d, i }: { d: Record<string, unknown>; i: number }) => ({ i, type: String(d.type), label: my_label(d, user?.email ?? null) });
+	const rows_in = (org_id: string) => all.filter(({ d }) => org_of(d) === org_id).map(row);
+	const rows_left = all.filter(({ d }) => { const o = org_of(d); return o !== null && !my_orgs.some((m) => m.id === o); }).map(row);
+	const remove_at = (i: number) => change({ remove_destination: { index: i, type: String(all[i]!.d.type) } });
+	// One org (and nothing left over from another): one list — "Everywhere" and "In <org>" would say the same thing.
+	const only = my_orgs.length === 1 && !rows_left.length;
+	const [everywhere_busy, set_everywhere_busy] = useState(false);
+	const [everywhere_error, set_everywhere_error] = useState<string | null>(null);
+	async function everywhere_do(f: () => Promise<string | null>) {
+		set_everywhere_busy(true);
+		set_everywhere_error(await f());
+		set_everywhere_busy(false);
+	}
 	const change = async (change: Record<string, unknown>): Promise<string | null> => {
 		if (!mine) return 'Your channel isn’t loaded yet.';
 		set_msg(null);
@@ -470,16 +563,35 @@ function My_notifications() {
 				{read.status === 'error' && !read.data ? <Banner tone="bad">{read.error}</Banner> : null}
 				{read.status === 'loading' && !read.data ? <div className="h-[120px] animate-pulse rounded-lg bg-[var(--g-soft)]" aria-busy="true" aria-label="Loading" /> : null}
 				{mine ? (
-					<div data-testid="my-destinations">
-						<Destinations_editor
-							items={items} where="you"
-							locked={(d) => (d.type === 'cliqhub' ? 'Always on — you always get it in your CliqHub inbox' : null)}
-							on_add={(ds) => change({ add_destinations: ds.map(draft_to_destination) })}
-							on_remove={(i) => change({ remove_destination: { index: i, type: items[i]!.type } })}
-							slack_dm_orgs={slack_orgs}
-						/>
+					<div data-testid="my-destinations" className="flex flex-col gap-1.5">
+						{only ? null : <h3 className="text-[13px] font-semibold">Everywhere</h3>}
+						{only ? null : <p className="text-[11.5px] text-[var(--g-ink-3)]">In every org you’re in.</p>}
+						<ul className="flex flex-col gap-1.5">
+							{everywhere.map((e) => {
+								const r = row(e);
+								return (
+									<li key={e.i} className="flex items-center gap-2 rounded-md border border-[var(--g-line)] px-2.5 py-1.5 text-[13px]">
+										<span className="min-w-0 flex-1 truncate">{r.label}</span>
+										{r.type === 'cliqhub'
+											? <span className="text-[12px] text-[var(--g-ink-3)]" aria-label="Always on — you always get it in your CliqHub inbox">Always on</span>
+											: <button type="button" disabled={everywhere_busy} onClick={() => void everywhere_do(() => remove_at(e.i))} className={G_BTN} aria-label={`Remove ${r.label}`}>Remove</button>}
+									</li>
+								);
+							})}
+						</ul>
+						{!has_account_email ? <div><button type="button" disabled={everywhere_busy} onClick={() => void everywhere_do(() => change({ add_destinations: [{ type: 'email', account: true }] }))} className={G_BTN}>+ Add your account email</button></div> : null}
+						{everywhere_error ? <p role="alert" className="text-[12.5px] text-[var(--g-bad)]">{everywhere_error}</p> : null}
 					</div>
 				) : null}
+				{mine ? my_orgs.map((o) => (
+					<Org_reach
+						key={o.id} org={{ id: o.id, name: o.display_name }} slack={slack_orgs.find((x) => x.id === o.id) ?? null}
+						rows={rows_in(o.id)} only={only}
+						on_add={(d) => change({ add_destinations: [d] })}
+						on_remove={remove_at}
+					/>
+				)) : null}
+				{mine && rows_left.length ? <Org_reach org={null} slack={null} rows={rows_left} on_add={async () => null} on_remove={remove_at} /> : null}
 				{msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
 				{mine ? <div><button type="button" onClick={() => void test()} className={G_BTN}>Send test</button></div> : null}
 			</section>

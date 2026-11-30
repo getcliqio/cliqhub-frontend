@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { gs_response, multi_org_overview } from './fixtures_overview';
+import { gs_response, multi_org_overview, ORG_A, ORG_B, single_org_overview } from './fixtures_overview';
 
 const auth = { user: { id: 'u1', username: 'sapan', display_name: 'Sapan', email: 's@x.com', role: 'user' as const, preferences: {} }, scopes: [], loading: false, logout: vi.fn(), refresh: vi.fn(async () => {}), acting_as: null, stop_act_as: vi.fn() };
 const stable_fetch = (url: string, init?: RequestInit) => fetch(url, init);
@@ -396,35 +396,89 @@ describe('Settings page', () => {
 		expect(order()).toEqual(['member-gone', 'member-maya', 'member-sapan']);
 	});
 
-	it('Settings › Notifications: how to reach me — in-app locked on; add and remove a destination on my own channel; send a test', async () => {
+	it('Settings › Notifications: Everywhere is in-app and your account email; each org has its own emails, webhooks and Slack DMs; ones for orgs you left can go; send a test', async () => {
 		const calls = route_fetch({
-			'/v1/notification_channels/get': () => ({ ok: true, data: [{ id: 'me', name: 'sapan', destinations: [{ type: 'cliqhub' }, { type: 'email', account: true }], person: {
-				my_runs_events: ['run.failed', 'run.completed'],
-				settings: [{ scope: 'my_runs', event: 'run.failed', state: 'on' }, { scope: 'all', event: 'phase.idle', state: 'off' }],
-				reaches_me: [{ event: 'run.failed', via: ['All realm members'] }, { event: 'phase.idle', via: ['oncall names you'] }],
-			} }] }),
-			'/v1/events/types/list': () => ({ ok: true, types: ['run.failed', 'phase.idle', 'run.started'] }),
+			'/v1/notification_channels/get': () => ({ ok: true, data: [{ id: 'me', name: 'sapan', destinations: [
+				{ type: 'cliqhub' }, { type: 'email', account: true },
+				{ type: 'slack_dm', org_id: ORG_A, user_id: 'U1', name: 'sapan' }, { type: 'webhook', url: 'https://hooks.example.test/me', org_id: ORG_A },
+				{ type: 'email', address: 'gone@x.com', org_id: 'o-gone' },
+			] }] }),
+			'/v1/slack/get_install': (b) => ({ ok: true, data: b.org_id === ORG_A ? { available: true, status: 'connected', team: { id: 'T1', name: 'M1 Slack', domain: null } } : { available: true, status: 'not_connected', team: null } }),
 			'/v1/notification_channels/update': () => ({ ok: true, data: { id: 'me', destinations: [] } }),
-			'/v1/notification_channels/test': () => ({ ok: true, data: { delivered: 2 } }),
+			'/v1/notification_channels/test': () => ({ ok: true, data: { delivered: 4 } }),
 		});
 		open_settings('/settings?tab=notifications');
-		const mine = await screen.findByTestId('my-destinations');
+		const everywhere = await screen.findByTestId('my-destinations');
 		expect(calls.find((c) => c.url === '/v1/notification_channels/get')?.body).toEqual({ mine: true });
-		expect(within(mine).getByText('Your CliqHub inbox')).toBeInTheDocument();
-		expect(within(mine).getByText('s@x.com (your account email)')).toBeInTheDocument();
-		// In-app can't be removed; email can.
-		expect(within(mine).queryByRole('button', { name: 'Remove In-app destination' })).toBeNull();
-		expect(within(mine).getByLabelText(/Always on/)).toBeInTheDocument();
-		fireEvent.click(within(mine).getByRole('button', { name: 'Remove Email destination' }));
+		expect(within(everywhere).getByRole('heading', { name: 'Everywhere' })).toBeInTheDocument();
+		expect(within(everywhere).getByText('Your CliqHub inbox')).toBeInTheDocument();
+		expect(within(everywhere).getByLabelText(/Always on/)).toBeInTheDocument();
+		expect(within(everywhere).queryByText('hooks.example.test/…')).toBeNull();
+		// The account email can go, and come back.
+		fireEvent.click(within(everywhere).getByRole('button', { name: 'Remove s@x.com (your account email)' }));
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', remove_destination: { index: 1, type: 'email' } } }));
-		// Your own channel: no Slack channel (it belongs on a shared channel); a webhook, yes.
-		expect(within(within(mine).getByLabelText('Add destination')).queryByRole('option', { name: /Slack channel/ })).toBeNull();
-		fireEvent.change(within(mine).getByLabelText('Add destination'), { target: { value: 'webhook' } });
-		fireEvent.change(within(mine).getByLabelText('URL'), { target: { value: 'https://hooks.example.test/me' } });
-		fireEvent.click(within(mine).getByRole('button', { name: 'Add' }));
-		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', add_destinations: [{ type: 'webhook', url: 'https://hooks.example.test/me' }] } }));
+		// In MeasureOne: its Slack DMs (with the workspace) and its webhook.
+		const m1 = screen.getByTestId(`reach-in-${ORG_A}`);
+		expect(within(m1).getByRole('heading', { name: 'In MeasureOne' })).toBeInTheDocument();
+		expect(await within(m1).findByText('· M1 Slack')).toBeInTheDocument();
+		expect(within(m1).getByText('hooks.example.test/…')).toBeInTheDocument();
+		fireEvent.click(within(m1).getByRole('button', { name: 'Remove hooks.example.test/… in MeasureOne' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', remove_destination: { index: 3, type: 'webhook' } } }));
+		// Slack DMs already there: not offered again.
+		expect(within(within(m1).getByLabelText('Add destination in MeasureOne')).queryByRole('option', { name: /Slack DMs/ })).toBeNull();
+		// In Acme Labs: an email for Acme Labs; no Slack there.
+		const acme = screen.getByTestId(`reach-in-${ORG_B}`);
+		expect(within(acme).getByText('Slack isn’t connected in Acme Labs. An org admin connects it in Org settings › Slack.')).toBeInTheDocument();
+		fireEvent.change(within(acme).getByLabelText('Add destination in Acme Labs'), { target: { value: 'email' } });
+		fireEvent.click(within(acme).getByRole('button', { name: 'Add' }));
+		expect(within(acme).getByRole('alert')).toHaveTextContent('Enter at least one address.');
+		fireEvent.change(within(acme).getByLabelText('To'), { target: { value: 'acme-ops@x.com, ' } });
+		fireEvent.click(within(acme).getByRole('button', { name: 'Add' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', add_destinations: [{ type: 'email', address: 'acme-ops@x.com', org_id: ORG_B }] } }));
+		// An org you left.
+		const left = screen.getByTestId('reach-in-left');
+		fireEvent.click(within(left).getByRole('button', { name: 'Remove gone@x.com' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', remove_destination: { index: 4, type: 'email' } } }));
 		fireEvent.click(screen.getByRole('button', { name: 'Send test' }));
-		expect(await screen.findByText('Test sent to 2 destinations.')).toBeInTheDocument();
+		expect(await screen.findByText('Test sent to 4 destinations.')).toBeInTheDocument();
+	});
+
+	it('Settings › Notifications: a webhook, and Slack DMs where Slack is connected, are added with their org', async () => {
+		const calls = route_fetch({
+			'/v1/notification_channels/get': () => ({ ok: true, data: [{ id: 'me', name: 'sapan', destinations: [{ type: 'cliqhub' }] }] }),
+			'/v1/slack/get_install': (b) => ({ ok: true, data: b.org_id === ORG_A ? { available: true, status: 'connected', team: { id: 'T1', name: 'M1 Slack', domain: null } } : { available: false, status: 'not_connected', team: null } }),
+			'/v1/notification_channels/update': () => ({ ok: true, data: { id: 'me', destinations: [] } }),
+		});
+		open_settings('/settings?tab=notifications');
+		const m1 = await screen.findByTestId(`reach-in-${ORG_A}`);
+		// No account email: it can be added back.
+		fireEvent.click(within(screen.getByTestId('my-destinations')).getByRole('button', { name: '+ Add your account email' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', add_destinations: [{ type: 'email', account: true }] } }));
+		fireEvent.change(within(m1).getByLabelText('Add destination in MeasureOne'), { target: { value: 'webhook' } });
+		fireEvent.change(within(m1).getByLabelText('URL'), { target: { value: 'https://hooks.example.test/m1' } });
+		fireEvent.click(within(m1).getByRole('button', { name: 'Add' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', add_destinations: [{ type: 'webhook', url: 'https://hooks.example.test/m1', org_id: ORG_A }] } }));
+		await waitFor(() => expect(within(within(m1).getByLabelText('Add destination in MeasureOne')).getByRole('option', { name: /Slack DMs/ })).toBeInTheDocument());
+		fireEvent.change(within(m1).getByLabelText('Add destination in MeasureOne'), { target: { value: 'slack_dm' } });
+		fireEvent.click(within(m1).getByRole('button', { name: 'Add' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', add_destinations: [{ type: 'slack_dm', org_id: ORG_A }] } }));
+	});
+
+	it('Settings › Notifications: in just one org, one list — no Everywhere or In <org> headings; what you add still names the org', async () => {
+		const calls = route_fetch({
+			'/v1/notification_channels/get': () => ({ ok: true, data: [{ id: 'me', name: 'sapan', destinations: [{ type: 'cliqhub' }, { type: 'email', account: true }, { type: 'webhook', url: 'https://hooks.example.test/me', org_id: ORG_A }] }] }),
+			'/v1/notification_channels/update': () => ({ ok: true, data: { id: 'me', destinations: [] } }),
+		}, single_org_overview);
+		open_settings('/settings?tab=notifications');
+		const mine = await screen.findByTestId('my-destinations');
+		expect(within(mine).queryByRole('heading', { name: 'Everywhere' })).toBeNull();
+		const m1 = screen.getByTestId(`reach-in-${ORG_A}`);
+		expect(within(m1).queryByRole('heading')).toBeNull();
+		expect(within(m1).getByText('hooks.example.test/…')).toBeInTheDocument();
+		fireEvent.change(within(m1).getByLabelText(/^Add destination in/), { target: { value: 'email' } });
+		fireEvent.change(within(m1).getByLabelText('To'), { target: { value: 'me2@x.com' } });
+		fireEvent.click(within(m1).getByRole('button', { name: 'Add' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', add_destinations: [{ type: 'email', address: 'me2@x.com', org_id: ORG_A }] } }));
 	});
 
 	it('Settings › Notifications: Runs I start and What reaches me — one switch each, saved on my own channel; + add brings an event in', async () => {

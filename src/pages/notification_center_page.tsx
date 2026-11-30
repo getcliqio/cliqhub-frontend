@@ -107,7 +107,7 @@ const CHANNEL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
  * A destination being added; for `channel_ref` the value is a channel's or a person's name; for `slack_channel` the
  * Slack channel's id, with its `name` (picked from the org's Slack, PLAN-cliqhub-slack-app.md).
  */
-export type Dest_draft = { type: 'cliqhub' | 'slack_channel' | 'slack_dm' | 'email' | 'webhook' | 'channel_ref'; value: string; cc?: string; bcc?: string; name?: string; user_id?: string };
+export type Dest_draft = { type: 'cliqhub' | 'slack_channel' | 'slack_dm' | 'email' | 'webhook' | 'channel_ref'; value: string; name?: string; user_id?: string };
 
 /** A comma-separated address list, tidied (empty → undefined). */
 function addresses(v: string | undefined): string | undefined {
@@ -119,11 +119,7 @@ export function draft_to_destination(d: Dest_draft): Record<string, unknown> {
 	if (d.type === 'slack_channel') return { type: 'slack_channel', channel_id: d.value.trim(), ...(d.name ? { name: d.name } : {}) };
 	// Your Slack DMs, in the org `value`: matched by your email, or the account you picked (`user_id`).
 	if (d.type === 'slack_dm') return { type: 'slack_dm', org_id: d.value, ...(d.user_id ? { user_id: d.user_id } : {}) };
-	if (d.type === 'email') {
-		const cc = addresses(d.cc);
-		const bcc = addresses(d.bcc);
-		return { type: 'email', address: addresses(d.value) ?? '', ...(cc ? { cc } : {}), ...(bcc ? { bcc } : {}) };
-	}
+	if (d.type === 'email') return { type: 'email', address: addresses(d.value) ?? '' };
 	if (d.type === 'webhook') return { type: 'webhook', url: d.value.trim() };
 	if (d.type === 'channel_ref') return { type: 'channel_ref', name: d.value.trim() };
 	return { type: 'cliqhub' };
@@ -313,7 +309,7 @@ function draft_label(d: Dest_draft): string {
 	if (d.type === 'channel_ref') return d.value.trim();
 	if (d.type === 'slack_channel') return `#${d.name ?? d.value}`;
 	if (d.type === 'slack_dm') return 'Slack DMs';
-	if (d.type === 'email') return [addresses(d.value), addresses(d.cc) && `cc ${addresses(d.cc)}`, addresses(d.bcc) && `bcc ${addresses(d.bcc)}`].filter(Boolean).join(' · ');
+	if (d.type === 'email') return addresses(d.value) ?? '';
 	try { return `${new URL(d.value.trim()).host}/…`; } catch { return d.value.trim(); }
 }
 
@@ -346,18 +342,16 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 	// Channels and people this channel passes it on to (channel_ref), and where each is in the list.
 	const refs = items.map((d, i) => ({ ...d, i })).filter((d) => d.type === 'channel_ref');
 	const [value, set_value] = useState('');
-	const [cc, set_cc] = useState('');
-	const [bcc, set_bcc] = useState('');
 	const [error, set_error] = useState<string | null>(null);
 	const [busy, set_busy] = useState(false);
-	const reset = () => { set_type(''); set_value(''); set_cc(''); set_bcc(''); set_error(null); };
+	const reset = () => { set_type(''); set_value(''); set_error(null); };
 
 	async function add() {
 		if (!type) return;
 		if (type !== 'cliqhub' && type !== 'channel_ref' && !value.trim()) { set_error(type === 'email' ? 'Enter at least one address.' : 'Enter the URL.'); return; }
 		if (type === 'cliqhub' && items.some((d) => d.type === 'cliqhub')) { set_error('This channel already goes to the CliqHub inbox.'); return; }
 		set_busy(true);
-		const err = await on_add([{ type, value, cc, bcc }]);
+		const err = await on_add([{ type, value }]);
 		set_busy(false);
 		if (err) set_error(err); else reset();
 	}
@@ -403,7 +397,7 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 				<ul className="flex flex-col gap-1.5">{internal_items.map(row_of)}</ul>
 			) : <p className="rounded-md border border-dashed border-[var(--g-line)] px-2.5 py-2 text-[12.5px] text-[var(--g-ink-3)]">No destinations yet. Add one below.</p>}
 			<div className={`flex flex-col gap-2 rounded-md border p-2.5 ${type ? 'border-[var(--g-acc-line)] bg-[var(--g-acc-soft)]' : 'border-dashed border-[var(--g-line-strong)]'}`}>
-				<select aria-label="Add destination" value={type} onChange={(e) => { set_type(e.target.value as Dest_draft['type'] | ''); set_value(''); set_cc(''); set_bcc(''); set_error(null); }} className={INPUT}>
+				<select aria-label="Add destination" value={type} onChange={(e) => { set_type(e.target.value as Dest_draft['type'] | ''); set_value(''); set_error(null); }} className={INPUT}>
 					<option value="">+ Add destination…</option>
 					{/* Channels, people and Slack channels belong on shared channels (they need the org to search). */}
 					{(() => {
@@ -448,8 +442,6 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 				{type === 'email' ? (
 					<div className="grid gap-2" data-testid="nc-email" onKeyDown={keys}>
 						<div><label className={LABEL} htmlFor="nc-to">To</label><input id="nc-to" autoFocus value={value} onChange={(e) => { set_value(e.target.value); set_error(null); }} placeholder="ops@example.com, oncall@example.com" className={INPUT} /></div>
-						<div><label className={LABEL} htmlFor="nc-cc">Cc <span className="font-normal normal-case">(optional)</span></label><input id="nc-cc" value={cc} onChange={(e) => set_cc(e.target.value)} className={INPUT} /></div>
-						<div><label className={LABEL} htmlFor="nc-bcc">Bcc <span className="font-normal normal-case">(optional)</span></label><input id="nc-bcc" value={bcc} onChange={(e) => set_bcc(e.target.value)} className={INPUT} /></div>
 						<p className="text-[11.5px] text-[var(--g-ink-3)]">Separate addresses with commas.</p>
 					</div>
 				) : null}
