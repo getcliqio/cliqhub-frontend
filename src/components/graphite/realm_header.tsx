@@ -174,7 +174,7 @@ export function Realm_header({ org_slug, slug, realm = null, item = null, childr
 					{nested('daemons')}
 					<Link to={`${base}/agents`} aria-current={current === 'agents' && !item ? 'page' : undefined} className={link(current === 'agents' && !item)} data-testid="go-agents">Agents<Attention count={missing > 0} title={`${missing} team${missing === 1 ? ' is' : 's are'} missing agent config`} /></Link>
 					{/* Notifications and Settings show their parts as vertical tabs on their page. */}
-					<Link to={`${base}/notifications/events`} aria-current={current === 'notifications' ? 'page' : undefined} className={link(current === 'notifications')} data-testid="go-notifications">Notifications</Link>
+					<Link to={`${base}/notifications/channels`} aria-current={current === 'notifications' ? 'page' : undefined} className={link(current === 'notifications')} data-testid="go-notifications">Notifications</Link>
 					<Link to={`${base}/settings`} aria-current={current === 'settings' ? 'page' : undefined} className={link(current === 'settings')} data-testid="go-settings">Settings<Attention count={only_member} title="You’re the only member" /></Link>
 				</nav>
 				<div className="min-w-0">

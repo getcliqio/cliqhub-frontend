@@ -270,11 +270,11 @@ describe('Realm › Notifications › Events — the org\'s channels and the rea
 describe('Notifications — channels', () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	it('details panel sends a test and deletes via the single Core routes; no Enable/Disable (the row switch does that)', async () => {
+	it('a row opens the channel in a drawer, which sends a test and deletes via the single Core routes; no Enable/Disable (the row switch does that)', async () => {
 		const calls = route_fetch();
 		render_panel(false, 'channels');
-		fireEvent.click(await screen.findByRole('button', { name: '#design' }));
-		const panel = screen.getByRole('complementary', { name: 'Channel details' });
+		fireEvent.click(await screen.findByTestId('channel-ch-off'));
+		const panel = screen.getByRole('dialog', { name: 'Channel #design' });
 		fireEvent.click(within(panel).getByRole('button', { name: 'Send test' }));
 		expect(await within(panel).findByRole('status')).toHaveTextContent('Test delivered to 1 destination.');
 		expect(calls).toContainEqual({ url: '/v1/notification_channels/test', body: { id: 'ch-off' } });
@@ -322,7 +322,7 @@ describe('Notifications — channels', () => {
 		route_fetch();
 		render_panel(true, 'channels');
 		await screen.findByTestId('channel-ch-prod');
-		expect(within(row('channel-ch-prod')).getByTestId('belongs-to')).toHaveTextContent('This realm');
+		expect(within(row('channel-ch-prod')).getByTestId('belongs-to')).toHaveTextContent(/^Realm$/);
 		expect(within(row('channel-ch-eng')).getByTestId('belongs-to')).toHaveTextContent('Org');
 	});
 
@@ -399,8 +399,8 @@ describe('Notifications — channels', () => {
 			return d;
 		}, (u) => (u.endsWith('/notification_channels/update') ? { body: { ok: true, data: { id: 'ch-eng', destinations: [] } } } : null));
 		render_panel(false, 'channels');
-		fireEvent.click(await screen.findByRole('button', { name: '#eng-alerts' }));
-		const panel = screen.getByRole('complementary', { name: 'Channel details' });
+		fireEvent.click(await screen.findByTestId('channel-ch-eng'));
+		const panel = screen.getByRole('dialog', { name: 'Channel #eng-alerts' });
 		fireEvent.change(within(panel).getByLabelText('Add destination'), { target: { value: 'webhook' } });
 		fireEvent.change(within(panel).getByLabelText('URL'), { target: { value: 'https://pd.example/hook' } });
 		fireEvent.click(within(panel).getByRole('button', { name: 'Add' }));
@@ -421,8 +421,8 @@ describe('Notifications — channels', () => {
 			} } }
 			: u.endsWith('/notification_channels/update') ? { body: { ok: true, data: { id: 'ch-eng', destinations: [] } } } : null));
 		render_panel(false, 'channels');
-		fireEvent.click(await screen.findByRole('button', { name: '#eng-alerts' }));
-		const panel = screen.getByRole('complementary', { name: 'Channel details' });
+		fireEvent.click(await screen.findByTestId('channel-ch-eng'));
+		const panel = screen.getByRole('dialog', { name: 'Channel #eng-alerts' });
 		expect(within(panel).queryByText(/event/)).toBeNull();
 		fireEvent.change(within(panel).getByLabelText('Add destination'), { target: { value: 'channel_ref' } });
 		const drawer = screen.getByRole('dialog', { name: '#eng-alerts passes it on to…' });
@@ -448,13 +448,87 @@ describe('Notifications — channels', () => {
 			return d;
 		});
 		render_panel(false, 'channels');
-		fireEvent.click(await screen.findByRole('button', { name: '#eng-alerts' }));
-		const panel = screen.getByRole('complementary', { name: 'Channel details' });
+		fireEvent.click(await screen.findByTestId('channel-ch-eng'));
+		const panel = screen.getByRole('dialog', { name: 'Channel #eng-alerts' });
 		fireEvent.click(within(panel).getByRole('button', { name: 'Remove Slack destination' }));
 		expect(await within(panel).findByRole('alert')).toHaveTextContent('A channel needs at least one destination.');
 		expect(calls.some((c) => c.url === '/v1/notification_channels/update')).toBe(false);
-		fireEvent.click(screen.getByRole('button', { name: 'All org members' }));
-		expect(within(screen.getByRole('complementary', { name: 'Channel details' })).queryByLabelText('Add destination')).toBeNull();
+		fireEvent.click(screen.getByTestId('channel-ch-built'));
+		expect(within(screen.getByRole('dialog', { name: 'Channel All org members' })).queryByLabelText('Add destination')).toBeNull();
+	});
+
+	it('the table: the name teams use, description (a built-in its own), huggable, belongs to, on — no side panel', async () => {
+		route_fetch(() => {
+			const d = center();
+			d.channels = [
+				...d.channels.map((c) => (c.id === 'ch-eng' ? { ...c, description: 'Platform on-call' } : c.id === 'ch-runs' ? { ...c, huggable: { ok: false, reason: 'Has external destinations' } } : c)),
+				{ ...ch('ch-built', 'All org members'), system_key: 'org.in_app', locked: true, lock_reason: 'Built in — every member of the org' },
+			];
+			return d;
+		});
+		render_panel(false, 'channels');
+		await screen.findByTestId('channel-ch-eng');
+		expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Description', 'Huggable', 'Belongs to', 'On']);
+		expect(within(row('channel-ch-eng')).getByTestId('channel-name')).toHaveTextContent('#eng-alerts');
+		expect(within(row('channel-ch-eng')).getByTestId('channel-description')).toHaveTextContent('Platform on-call');
+		expect(within(row('channel-ch-built')).getByTestId('channel-description')).toHaveTextContent('Everyone in the org, each their own way.');
+		// The name a team uses: a built-in by its key, the rest by their own name.
+		expect(within(row('channel-ch-built')).getByTestId('channel-name')).toHaveTextContent('all-org-members');
+		expect(within(row('channel-ch-eng')).getByLabelText('Huggable')).toBeInTheDocument();
+		expect(within(row('channel-ch-runs')).getByLabelText('Not huggable')).toHaveAttribute('title', 'Not huggable: Has external destinations');
+		expect(screen.queryByRole('complementary')).toBeNull();
+		expect(screen.queryByRole('dialog')).toBeNull();
+	});
+
+	it('built-ins by the names teams use: a realm\'s own all-realm-members, the org\'s dynamic current-realm-members — both listed on a realm\'s page', async () => {
+		const built = (id: string, key: string, kind: 'org' | 'realm') => ({ ...ch(id, 'All realm members', kind), system_key: key, locked: true, lock_reason: 'Built in' });
+		route_fetch(() => {
+			const d = center();
+			d.channels = [...d.channels, built('ch-org-rm', 'org.realm_members', 'org'), built('ch-realm-rm', 'realm.members', 'realm')];
+			return d;
+		});
+		const { unmount } = render_panel(false, 'channels');
+		expect(within(await screen.findByTestId('channel-ch-org-rm')).getByTestId('channel-name')).toHaveTextContent('current-realm-members');
+		expect(within(row('channel-ch-org-rm')).getByTestId('channel-description')).toHaveTextContent(/^Dynamic: everyone in the realm it’s used in/);
+		unmount();
+		render_panel(true, 'channels');
+		expect(within(await screen.findByTestId('channel-ch-realm-rm')).getByTestId('channel-name')).toHaveTextContent('all-realm-members');
+		expect(within(row('channel-ch-realm-rm')).getByTestId('channel-description')).toHaveTextContent('Everyone in this realm, each their own way.');
+		expect(within(row('channel-ch-org-rm')).getByTestId('channel-name')).toHaveTextContent('current-realm-members');
+	});
+
+	it('built-ins show by the names teams use in event chips and the + add picker — the org\'s and the realm\'s apart (what\'s saved is unchanged)', async () => {
+		route_fetch(() => {
+			const d = center();
+			d.channels = [...d.channels, { ...ch('ch-rm', 'All realm members'), system_key: 'org.realm_members', locked: true, lock_reason: 'Built in' }];
+			d.events = [{ family: 'run', events: [{ event: 'run.failed', sent: true, fixed: false, org: [{ ...d.events![0]!.events[0]!.org[0]!, channel_name: 'All realm members', channel_id: 'ch-rm' }], realm: [] }] }] as never;
+			return d;
+		}, (u) => (u === '/v1/orgs/get_reviewable_targets'
+			? { body: { ok: true, data: { channels: { items: [{ id: 'ch-rm2', name: 'All realm members', level: 'realm' }, { id: 'ch-om', name: 'All org members', level: 'org' }, { id: 'ch-x', name: 'All realm members', level: 'org' }], total: 3 }, people: { items: [], total: 0 } } } }
+			: null));
+		render_panel(false, 'events');
+		expect(within(await screen.findByTestId('event-run.failed')).getByTestId('event-chip')).toHaveTextContent('current-realm-members');
+		fireEvent.click(within(screen.getByTestId('event-run.failed')).getByRole('button', { name: /goes$/ }));
+		const drawer = screen.getByRole('dialog', { name: 'Run failed goes to…' });
+		fireEvent.change(within(drawer).getByRole('searchbox', { name: 'Search channels or people' }), { target: { value: 'a' } });
+		const channels = await within(drawer).findByTestId('send-channels');
+		const names = within(channels).getAllByRole('option').map((o) => o.textContent ?? '');
+		expect(names.some((n) => n.startsWith('all-realm-members'))).toBe(true);
+		expect(names.some((n) => n.startsWith('current-realm-members'))).toBe(true);
+		expect(names.some((n) => n.startsWith('all-org-members'))).toBe(true);
+		expect(names.some((n) => /All (realm|org) members/.test(n))).toBe(false);
+	});
+
+	it('a channel\'s description is edited in its drawer', async () => {
+		const calls = route_fetch(undefined, (u) => (u.endsWith('/notification_channels/update') ? { body: { ok: true, data: { id: 'ch-eng' } } } : null));
+		render_panel(false, 'channels');
+		fireEvent.click(await screen.findByTestId('channel-ch-eng'));
+		const drawer = screen.getByRole('dialog', { name: 'Channel #eng-alerts' });
+		fireEvent.change(within(drawer).getByLabelText(/^Description/), { target: { value: '  Release approvals ' } });
+		fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'ch-eng', description: 'Release approvals' } }));
+		fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
 	it('maps destination drafts to Core shapes', () => {

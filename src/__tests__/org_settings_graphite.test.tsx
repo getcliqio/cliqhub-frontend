@@ -112,8 +112,10 @@ describe('Organization page', () => {
 		open_org('/orgs/o1?tab=notifications');
 		await waitFor(() => expect(calls.some((c) => c.url === '/v1/notification_center/get' && c.body.org_id === 'o1')).toBe(true));
 		const notif = within(screen.getByRole('navigation', { name: 'Notifications' })).getAllByRole('link').map((t) => t.textContent);
-		expect(notif).toEqual(['Events', 'Channels']);
-		expect(screen.getByTestId('side-tab-events')).toHaveAttribute('aria-current', 'page');
+		// Horizontal tabs above it, Channels first and open by default.
+		expect(notif).toEqual(['Channels', 'Events']);
+		expect(screen.getByTestId('top-tab-channels')).toHaveAttribute('aria-current', 'page');
+		expect(screen.queryByTestId('side-tabs')).toBeNull();
 		expect(screen.queryByRole('navigation', { name: 'Org settings' })).toBeNull();
 	});
 

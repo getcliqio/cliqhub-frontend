@@ -1,6 +1,6 @@
-/** Huggable channels (PLAN-gethugs-partner-notifications.md §R): a shared channel's editor shows its people and channels
- * apart from its external destinations, and says — before the first external one is added — that it makes the channel
- * not huggable. */
+/** Huggable channels (PLAN-gethugs-partner-notifications.md §R): a shared channel's editor is one list, people and
+ * channels first and offered first as "(huggable)", and says — before the first external destination is added — that it
+ * makes the channel not huggable. */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -15,13 +15,15 @@ const editor = (items: Array<{ type: string; label: string }>, hug?: { name: str
 	render(<MemoryRouter><Destinations_editor items={items} where="prod" on_add={vi.fn(async () => null)} on_remove={vi.fn(async () => null)} picker={PICKER} hug={hug} /></MemoryRouter>);
 
 describe('a shared channel’s destinations', () => {
-	it('people and channels apart from external destinations, which say they make it not huggable', () => {
-		editor([{ type: 'channel_ref', label: 'elan' }, { type: 'email', label: 'ops@x.com' }], { name: 'devops', used_by: [] });
-		expect(within(screen.getByTestId('internal-destinations')).getByText('elan')).toBeInTheDocument();
-		expect(within(screen.getByTestId('external-destinations')).getByText('ops@x.com')).toBeInTheDocument();
-		expect(screen.getByTestId('external-destinations')).toHaveTextContent('A channel with external destinations can’t be used for Hugs.');
-		const groups = screen.getByLabelText('Add destination').querySelectorAll('optgroup');
-		expect([...groups].map((g) => g.label)).toEqual(['Destinations', 'External destinations (not huggable)']);
+	it('one list, people and channels on top; channels or people offered first, marked huggable', () => {
+		editor([{ type: 'email', label: 'ops@x.com' }, { type: 'channel_ref', label: 'elan' }], { name: 'devops', used_by: [] });
+		const list = within(screen.getByTestId('destinations')).getAllByRole('listitem').map((li) => li.textContent);
+		expect(list[0]).toContain('elan');
+		expect(list[1]).toContain('ops@x.com');
+		expect(screen.getByLabelText('Add destination').querySelectorAll('optgroup')).toHaveLength(0);
+		const options = [...screen.getByLabelText('Add destination').querySelectorAll('option')].map((o) => o.textContent);
+		expect(options[1]).toMatch(/^Channels or people \(huggable\) — /);
+		expect(options.filter((o) => o?.includes('(huggable)'))).toHaveLength(1);
 	});
 
 	it('picking an external destination for a huggable channel warns — naming the teams that ask it; once it has one, no more', () => {
@@ -43,7 +45,7 @@ describe('a shared channel’s destinations', () => {
 
 	it('a person’s own channel: one list, no Hug warnings (their email and Slack are how they are reached)', () => {
 		render(<MemoryRouter><Destinations_editor items={[{ type: 'cliqhub', label: 'Your inbox' }]} where="you" on_add={vi.fn()} on_remove={vi.fn()} /></MemoryRouter>);
-		expect(screen.queryByTestId('external-destinations')).toBeNull();
+		expect(screen.queryByText(/\(huggable\)/)).toBeNull();
 		fireEvent.change(screen.getByLabelText('Add destination'), { target: { value: 'email' } });
 		expect(screen.queryByTestId('not-huggable-warning')).toBeNull();
 	});

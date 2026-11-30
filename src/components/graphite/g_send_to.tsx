@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useOrgFetch } from '@/lib/org_context';
+import { channel_display_name } from '@/lib/notification_center';
 import { Drawer } from '@/pages/notification_center_page';
 
 const PAGE = 20;
@@ -103,7 +104,8 @@ export function Send_to_drawer({ title, sub, org_id, realm_id, key_by, current, 
 	}
 
 	const skip = useMemo(() => new Set(exclude ?? []), [exclude]);
-	const channel_target = (c: Channel_item): Send_target => ({ key: key_by === 'id' ? c.id : c.name, kind: 'channel', label: c.name });
+	// Shown by the name teams use (a built-in's label → its name); the key stays the stored name or id.
+	const channel_target = (c: Channel_item): Send_target => ({ key: key_by === 'id' ? c.id : c.name, kind: 'channel', label: channel_display_name(c.name, c.level) });
 	const person_target = (p: Person_item): Send_target | null => {
 		const key = key_by === 'id' ? p.channel_id : p.username;
 		return key ? { key, kind: 'person', label: p.display_name || p.username } : null;
@@ -164,7 +166,7 @@ export function Send_to_drawer({ title, sub, org_id, realm_id, key_by, current, 
 						<div data-testid="send-channels">
 							<div className={head}>Channels <span className="font-medium normal-case tracking-normal">{channels.total}</span></div>
 							{shown_channels.map((c) => row(channel_target(c), <>
-								<span className="font-medium">{c.name}</span>
+								<span className="font-medium">{channel_display_name(c.name, c.level)}</span>
 								<span className="ml-auto rounded bg-[var(--g-soft)] px-1.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--g-ink-3)]">{c.level}</span>
 							</>))}
 							{channels.items.length < channels.total ? <button type="button" onClick={() => void more('channel')} className={show_more}>Show more ({channels.total - channels.items.length})</button> : null}

@@ -22,7 +22,7 @@ import { ROW_ACTION_CLS } from '@/components/graphite/g_kinds';
 import { Blocking_error } from '@/pages/realm/realm_inbox_page';
 import { Sort_th, sort_rows, use_table_sort } from '@/components/graphite/g_sort';
 import { use_invite } from '@/components/graphite/g_invites';
-import { Side_tabs, type Side_tab } from '@/components/graphite/g_side_tabs';
+import { Side_tabs, Top_tabs, type Side_tab } from '@/components/graphite/g_side_tabs';
 
 const INPUT = 'h-9 rounded-md border border-[var(--g-line)] bg-[var(--g-bg)] px-2.5 text-[13px] text-[var(--g-ink)] outline-none focus:border-[var(--g-acc-line)]';
 const PRIMARY = 'rounded-md bg-[var(--g-acc)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--g-on-acc)] hover:bg-[var(--g-acc-hover)] disabled:opacity-50';
@@ -338,8 +338,8 @@ export function Component() {
 	const [search] = useSearchParams();
 	const { pathname } = useLocation();
 	const raw = search.get('section');
-	// Notifications is its own realm section: …/notifications/events and …/notifications/channels (the bare
-	// path and the old ?section= link go to Events).
+	// Notifications is its own realm section: …/notifications/channels and …/notifications/events, as tabs above it
+	// (Channels first; the bare path and the old ?section= link go to Channels).
 	const notif_base = `/o/${encodeURIComponent(org)}/realms/${encodeURIComponent(slug)}/notifications`;
 	const at_notifications = /\/notifications(\/(events|channels))?$/.test(pathname);
 	const notif_view: Notif_view = pathname.endsWith('/channels') ? 'channels' : 'events';
@@ -357,18 +357,20 @@ export function Component() {
 	const personal = Boolean(data && is_personal_default_realm({ id: data.realm.id, slug, org_slug: org }, { username: user?.username, default_realm_id }));
 	const tabs: Side_tab[] = at_notifications
 		? [
-			{ id: 'events', label: 'Events', to: `${notif_base}/events`, active: notif_view === 'events' },
 			{ id: 'channels', label: 'Channels', to: `${notif_base}/channels`, active: notif_view === 'channels' },
+			{ id: 'events', label: 'Events', to: `${notif_base}/events`, active: notif_view === 'events' },
 		]
 		: SETTINGS_PARTS.filter((p) => p.id !== 'danger' || !personal).map((p) => ({
 			id: p.id, label: p.label, danger: p.id === 'danger', active: section === p.id,
 			to: p.id === 'members' ? settings_base : `${settings_base}?section=${p.id}`,
 		}));
 
-	if (raw === 'notifications' && !at_notifications) return <Navigate to={`${notif_base}/events`} replace />;
+	// Notifications' two parts as tabs above it; Settings' parts down the side.
+	const Tabs_for = at_notifications ? Top_tabs : Side_tabs;
+	if (raw === 'notifications' && !at_notifications) return <Navigate to={`${notif_base}/channels`} replace />;
 	if (at_notifications && pathname.endsWith('/notifications')) {
-		// A channel link (?channel=) opens Channels; anything else Events.
-		return <Navigate to={`${notif_base}/${search.get('channel') ? 'channels' : 'events'}${search.toString() ? `?${search}` : ''}`} replace />;
+		// Channels (a channel link, ?channel=, opens it there).
+		return <Navigate to={`${notif_base}/channels${search.toString() ? `?${search}` : ''}`} replace />;
 	}
 
 	return (
@@ -383,7 +385,7 @@ export function Component() {
 				{read.status === 'loading' ? <div className="h-[360px] animate-pulse rounded-[10px] bg-[var(--g-panel)]" aria-busy="true" aria-label="Loading settings" /> : null}
 				{read.status === 'error' && !data ? <Blocking_error http_status={read.http_status} code={read.code} error={read.error} on_retry={() => void read.reload()} what="realm" /> : null}
 				{data ? (
-					<Side_tabs label={at_notifications ? 'Notifications' : 'Settings'} tabs={tabs}>
+					<Tabs_for label={at_notifications ? 'Notifications' : 'Settings'} tabs={tabs}>
 						<div className="min-w-0 flex-1">
 							{section === 'general' ? <General data={data} admin={admin} post={post} reload={read.reload} /> : null}
 							{section === 'members' ? <Members data={data} admin={admin} post={post} reload={read.reload} /> : null}
@@ -392,7 +394,7 @@ export function Component() {
 							{section === 'notifications' && sidebar_realm ? <Notifications_panel org_id={sidebar_realm.org_id} realm={{ id: data.realm.id, slug: data.realm.slug, org_slug: org }} view={notif_view} /> : null}
 							{section === 'danger' ? <Danger data={data} admin={admin} post={post} /> : null}
 						</div>
-					</Side_tabs>
+					</Tabs_for>
 				) : null}
 			</div>
 			</Realm_nav>

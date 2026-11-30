@@ -29,7 +29,7 @@ import { Scope_slug_field, scope_slug } from '@/components/graphite/g_scope_slug
 import { Member_status_pill, Org_invite_form, Org_status_pill, use_invite, Waiting_owner_banner } from '@/components/graphite/g_invites';
 import { Org_mesh_panel } from '@/components/graphite/g_mesh';
 import { Slack_panel } from '@/components/graphite/g_slack';
-import { Side_tabs } from '@/components/graphite/g_side_tabs';
+import { Side_tabs, Top_tabs } from '@/components/graphite/g_side_tabs';
 import { Notifications_panel } from '@/components/graphite/g_notifications';
 import { Secret_reveal } from '@/components/graphite/g_secret';
 import { Sort_th, sort_rows, use_table_sort } from '@/components/graphite/g_sort';
@@ -447,8 +447,8 @@ export function Component() {
 	const d = read.data;
 	// Org settings' parts. Members, Scopes and Notifications are their own views (sidebar).
 	const tabs: Array<[Tab, string]> = [['settings', 'General'], ['roles', 'Roles'], ['slack', 'Slack'], ...(JIRA_ON ? [['integrations', 'Integrations'] as [Tab, string]] : []), ['a2a', 'A2A']];
-	// Notifications is Events and Channels; the old ?tab=notifications is Events.
-	const raw_tab = sp.get('tab') === 'notifications' ? 'events' : sp.get('tab');
+	// Notifications is Channels and Events (Channels first); the old ?tab=notifications is Channels.
+	const raw_tab = sp.get('tab') === 'notifications' ? 'channels' : sp.get('tab');
 	const tab = (raw_tab === 'events' || raw_tab === 'channels' || raw_tab === 'scopes' || tabs.some(([k]) => k === raw_tab) ? raw_tab : 'members') as Tab;
 	const in_notifications = tab === 'events' || tab === 'channels';
 	const in_settings = tabs.some(([k]) => k === tab);
@@ -487,12 +487,12 @@ export function Component() {
 							</Side_tabs>
 						) : null}
 						{in_notifications ? (
-							<Side_tabs label="Notifications" tabs={[
-								{ id: 'events', label: 'Events', to: org_href('events'), active: tab === 'events' },
+							<Top_tabs label="Notifications" tabs={[
 								{ id: 'channels', label: 'Channels', to: org_href('channels'), active: tab === 'channels' },
+								{ id: 'events', label: 'Events', to: org_href('events'), active: tab === 'events' },
 							]}>
 								<Notifications_panel org_id={d.org.id} realm={null} view={tab === 'channels' ? 'channels' : 'events'} />
-							</Side_tabs>
+							</Top_tabs>
 						) : null}
 					</>
 				) : null}

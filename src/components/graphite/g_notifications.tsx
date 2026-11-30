@@ -14,13 +14,13 @@
  * Writes: `POST /v1/notification_center/set_rules` (channels to add or switch, each with its on/off, and
  * ids to remove — one call per action); channels via the existing Core routes.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { Lock, X } from 'lucide-react';
 import { use_overview } from '@/lib/overview';
 import { use_bff_read } from '@/lib/use_bff_read';
 import type { View_scope } from '@/lib/view_scope';
 import {
-	event_family, event_label,
+	channel_display_name, channel_team_name, event_family, event_label,
 	type Notif_event_group, type Notif_event_row, type Notif_event_rule, type Notification_center_data,
 } from '@/lib/notification_center';
 import { use_post } from '@/components/graphite/g_agents';
@@ -33,7 +33,8 @@ export { Switch };
 
 const LINK = 'text-[12.5px] font-semibold text-[var(--g-acc)] hover:underline disabled:opacity-40 disabled:no-underline';
 /** Event · Goes to · On · + channel — the same columns on every row. */
-const ROW = 'grid grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)_44px_92px] items-center gap-3 px-4 py-2.5';
+// Event · On · Goes to · Edit / + add (beside what it changes).
+const ROW = 'grid grid-cols-[minmax(0,1.1fr)_44px_minmax(0,2fr)_92px] items-center gap-3 px-4 py-2.5';
 
 /** Which part of Notifications is shown. */
 export type Notif_view = 'events' | 'channels';
@@ -42,7 +43,12 @@ export type Notif_view = 'events' | 'channels';
  * A channel an event goes to; struck through when it or the event's switch is off. `org` marks the
  * org's channel in a realm (read-only there); a wildcard notes it covers the whole family.
  */
+/** Channel id → the name teams use, for this page's channels. */
+const Channel_names = createContext<ReadonlyMap<string, string>>(new Map());
+
 function Chip({ r, event, org = false, busy = false, on_remove }: { r: Notif_event_rule; event: string; org?: boolean; busy?: boolean; on_remove?: () => void }) {
+	// The name teams use (a built-in by its key), from the page's channels; else from the rule.
+	const name = useContext(Channel_names).get(r.channel_id) ?? (r.channel_name ? channel_display_name(r.channel_name) : 'unknown channel');
 	const dead = !r.enabled || !r.channel_enabled || Boolean(r.off_here);
 	const wide = r.selector !== event;
 	const why = !r.channel_enabled ? 'This channel is off — nothing sends to it'
@@ -56,11 +62,11 @@ function Chip({ r, event, org = false, busy = false, on_remove }: { r: Notif_eve
 			data-testid="event-chip"
 		>
 			{r.locked ? <Lock aria-hidden className="h-3 w-3" /> : null}
-			{r.channel_name ?? 'unknown channel'}
+			{name}
 			{org ? <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--g-ink-3)]">org</span> : null}
 			{wide ? <span className="g-mono text-[10.5px] text-[var(--g-ink-3)]">{r.selector}</span> : null}
 			{on_remove ? (
-				<button type="button" onClick={on_remove} disabled={busy} aria-label={`Remove ${r.channel_name ?? 'channel'} from ${event_label(event)}`} className="-mr-0.5 rounded p-px text-[var(--g-ink-3)] hover:bg-[var(--g-line)] hover:text-[var(--g-ink)]">
+				<button type="button" onClick={on_remove} disabled={busy} aria-label={`Remove ${name} from ${event_label(event)}`} className="-mr-0.5 rounded p-px text-[var(--g-ink-3)] hover:bg-[var(--g-line)] hover:text-[var(--g-ink)]">
 					<X aria-hidden className="h-3 w-3" />
 				</button>
 			) : null}
@@ -171,7 +177,7 @@ export function Notifications_panel({ org_id, realm, view = 'events' }: { org_id
 			{d.partial ? <p role="status" className="text-[12px] text-[var(--g-warn-text)]">Some of this couldn’t be loaded — what’s shown may be incomplete.</p> : null}
 
 			{view === 'events' ? (
-				<>
+				<Channel_names.Provider value={new Map(d.channels.map((c) => [c.id, channel_team_name(c)]))}>
 					<Events
 						groups={d.events ?? []} in_realm={Boolean(realm)} can_edit={can_edit} busy={busy} write={write}
 						send_to={(r, mine, close) => (
@@ -179,7 +185,7 @@ export function Notifications_panel({ org_id, realm, view = 'events' }: { org_id
 								title={`${event_label(r.event)} goes to…`}
 								sub={realm ? `Realm ${realm.slug} · ${r.event}` : `${scope?.org?.display_name ?? 'This org'} · every realm · ${r.event}`}
 								org_id={org_id} realm_id={realm?.id} key_by="id"
-								current={mine.map((x) => ({ key: x.channel_id, label: x.channel_name ?? 'channel' }))}
+								current={mine.map((x) => ({ key: x.channel_id, label: channel_team_name(d.channels.find((c) => c.id === x.channel_id) ?? { name: x.channel_name ?? 'channel' }) }))}
 								note={realm
 									? 'This realm’s channels and the org’s, and this realm’s members. A person gets it in-app and however they chose in their Settings.'
 									: 'The org’s channels and its members. A realm’s own channels are chosen on that realm’s Events. A person gets it in-app and however they chose in their Settings.'}
@@ -205,7 +211,7 @@ export function Notifications_panel({ org_id, realm, view = 'events' }: { org_id
 							<Custom_events_panel org_id={org_id} initial={{ id: realm.id, slug: realm.slug, org_slug: realm.org_slug }} />
 						</section>
 					) : null}
-				</>
+				</Channel_names.Provider>
 			) : scope ? (
 				<section aria-label="Channels" data-testid="notif-channels">
 					{/* The org lists its own channels; a realm, its own and the org's — each next to the events that use them. */}
@@ -242,7 +248,7 @@ function Events({ groups, in_realm, can_edit, busy, write, send_to }: {
 			</div>
 			<div role="table" aria-label="Events">
 				<div role="row" className={`${ROW} border-b border-[var(--g-line)] py-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--g-ink-3)]`}>
-					<span role="columnheader">Event</span><span role="columnheader">Goes to</span><span role="columnheader">On</span><span />
+					<span role="columnheader">Event</span><span role="columnheader">On</span><span role="columnheader">Goes to</span><span />
 				</div>
 				{rows.length === 0 ? <p className="px-4 py-8 text-center text-[13px] text-[var(--g-ink-3)]">No events to show.</p> : null}
 				{groups.map((g) => (
@@ -286,6 +292,15 @@ function Event_row({ row, in_realm, can_edit, busy, write, on_edit }: {
 		<div className="border-b border-[var(--g-line-2)] last:border-b-0" data-testid={`event-${e}`}>
 			<div role="row" className={ROW}>
 				<Event_name event={e} />
+				{has_switch ? (
+					<Switch
+						on={on}
+						label={`${event_label(e)} on`}
+						disabled={!editable || busy}
+						title={row.fixed ? 'Fixed — always sent' : undefined}
+						on_change={set_on}
+					/>
+				) : <span />}
 				<div className="min-w-0">
 					{others.map((x) => <Chip key={x.rule_id} r={x} event={e} org={in_realm && x.tier === 'org'} />)}
 					{mine.map((x) => (
@@ -298,16 +313,7 @@ function Event_row({ row, in_realm, can_edit, busy, write, on_edit }: {
 						</span>
 					) : null}
 				</div>
-				{has_switch ? (
-					<Switch
-						on={on}
-						label={`${event_label(e)} on`}
-						disabled={!editable || busy}
-						title={row.fixed ? 'Fixed — always sent' : undefined}
-						on_change={set_on}
-					/>
-				) : <span />}
-				<div className="flex justify-end">
+				<div className="flex justify-start">
 					{row.fixed
 						? <span className="inline-flex items-center gap-1 text-[12px] text-[var(--g-ink-3)]" title={[...row.org, ...row.realm].find((x) => x.locked)?.lock_reason ?? undefined}><Lock aria-hidden className="h-3 w-3" />fixed</span>
 						: can_edit ? <button type="button" onClick={on_edit} className={LINK} aria-label={`${mine.length ? 'Edit where' : 'Choose where'} ${event_label(e)} goes`}>{mine.length ? 'Edit' : '+ add'}</button> : null}

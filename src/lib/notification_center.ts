@@ -27,10 +27,52 @@ export interface Notif_channel {
 	locked: boolean;
 	/** Why the channel is locked; null when it isn't. */
 	lock_reason: string | null;
+	/** What the channel is for, in a line (optional). */
+	description?: string | null;
 	/** Whether a Hug can ask it: no external destinations (PLAN-gethugs-partner-notifications.md §R); and why not. */
 	huggable?: { ok: boolean; reason: string | null };
 	/** The installed teams whose Hugs ask it. */
 	used_for_hugs?: Array<{ realm: string; team: string; phase: string }>;
+}
+
+/**
+ * The name a team uses to refer to a channel (in team.yml, e.g. `hug: { channels: [...] }`): the built-in channels by
+ * their key — `all-realm-members` (a realm's own), `current-realm-members` (the org's, dynamic: the realm the run or the
+ * event is in), `all-org-members` (Core accepts these: services/gethugs_audience.ts) — and every other channel by its
+ * own name.
+ */
+const BUILTIN_TEAM_NAMES: Readonly<Record<string, string>> = {
+	'realm.members': 'all-realm-members',
+	'org.realm_members': 'current-realm-members',
+	'org.in_app': 'all-org-members',
+};
+export function channel_team_name(c: { name: string; system_key?: string | null }): string {
+	return (c.system_key && BUILTIN_TEAM_NAMES[c.system_key]) || c.name;
+}
+
+/**
+ * A channel's name as shown wherever channels are listed (event chips, pickers, a channel's destinations): the name a
+ * team uses. Built-ins are stored under their labels ("All realm members"), which rules and channel references match
+ * on, so only what's shown changes — never the stored name or what's saved.
+ */
+const BUILTIN_LABEL_NAMES: Readonly<Record<string, string>> = {
+	'all org members': 'all-org-members',
+};
+/** `level`: whose channel it is — "All realm members" is the realm's `all-realm-members`, or the org's dynamic `current-realm-members`. */
+export function channel_display_name(name: string, level?: 'org' | 'realm' | string | null): string {
+	const key = name.trim().toLowerCase();
+	if (key === 'all realm members') return level === 'org' ? 'current-realm-members' : 'all-realm-members';
+	return BUILTIN_LABEL_NAMES[key] ?? name;
+}
+
+/** What each built-in channel means, in the channels table. */
+const BUILTIN_DESCRIPTIONS: Readonly<Record<string, string>> = {
+	'realm.members': 'Everyone in this realm, each their own way.',
+	'org.realm_members': 'Dynamic: everyone in the realm it’s used in — the run’s realm for a Hug, the event’s realm for a rule.',
+	'org.in_app': 'Everyone in the org, each their own way.',
+};
+export function channel_description(c: { description?: string | null; system_key?: string | null; lock_reason?: string | null; locked?: boolean }): string | null {
+	return c.description ?? (c.system_key ? BUILTIN_DESCRIPTIONS[c.system_key] ?? null : null) ?? (c.locked ? c.lock_reason ?? null : null);
 }
 
 /** Destinations outside CliqHub's people and channels: a channel with any can't be asked by a Hug (PLAN §R). */

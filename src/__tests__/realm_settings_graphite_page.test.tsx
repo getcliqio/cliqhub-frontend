@@ -79,7 +79,7 @@ describe('Realm settings page', () => {
 		const parts = within(screen.getByRole('navigation', { name: 'Settings' })).getAllByRole('link').map((l) => l.textContent);
 		expect(parts).toEqual(['Members', 'Security', 'A2A', 'General', 'Danger zone']);
 		expect(screen.getByTestId('side-tab-members')).toHaveAttribute('aria-current', 'page');
-		expect(screen.getByTestId('go-notifications')).toHaveAttribute('href', '/o/measureone/realms/prod-us/notifications/events');
+		expect(screen.getByTestId('go-notifications')).toHaveAttribute('href', '/o/measureone/realms/prod-us/notifications/channels');
 	});
 
 	it('picking an existing person sends them a realm invite (never a direct add)', async () => {

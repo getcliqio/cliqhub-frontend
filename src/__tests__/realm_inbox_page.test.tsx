@@ -162,7 +162,7 @@ describe('Realm layout', () => {
 		expect(screen.getByTestId('go-settings')).toHaveAttribute('aria-current', 'page');
 		expect(screen.getByTestId('go-notifications')).not.toHaveAttribute('aria-current');
 		expect(screen.getByTestId('go-agents')).toHaveAttribute('href', `/o/measureone/realms/${slug}/agents`);
-		expect(screen.getByTestId('go-notifications')).toHaveAttribute('href', `/o/measureone/realms/${slug}/notifications/events`);
+		expect(screen.getByTestId('go-notifications')).toHaveAttribute('href', `/o/measureone/realms/${slug}/notifications/channels`);
 	});
 
 	it('Edit realm opens the Realm details side panel: name and description saved together in one realms/update', async () => {

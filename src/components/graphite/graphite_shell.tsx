@@ -337,8 +337,8 @@ function Side_link({ item, compact = false }: { item: Nav_item; compact?: boolea
 
 /** Where notifications are set for the view: the realm's Notifications, else the org's (`/notifications` picks one). */
 function notifications_path(scope: View_scope): string {
-	if (scope.kind === 'realm') return `/o/${encodeURIComponent(scope.realm.org_slug)}/realms/${encodeURIComponent(scope.realm.slug)}/notifications/events`;
-	if (scope.kind === 'org') return `/orgs/${encodeURIComponent(scope.org.id)}?tab=events`;
+	if (scope.kind === 'realm') return `/o/${encodeURIComponent(scope.realm.org_slug)}/realms/${encodeURIComponent(scope.realm.slug)}/notifications/channels`;
+	if (scope.kind === 'org') return `/orgs/${encodeURIComponent(scope.org.id)}?tab=channels`;
 	return '/notifications';
 }
 
@@ -540,7 +540,7 @@ export function Graphite_shell({ children, data, title, actions, current_realm_i
 		{ to: `/orgs/${view_org.id}`, label: 'Members', icon: UserCog, active: org_tab === 'members' },
 		{ to: `/orgs/${view_org.id}?tab=scopes`, label: 'Scopes', icon: FolderTree, active: org_tab === 'scopes' },
 		{ to: view_href('/agents', scope, multi_org), label: 'Agents', icon: Bot },
-		{ to: `/orgs/${view_org.id}?tab=events`, label: 'Notifications', icon: Bell, active: notif_tab },
+		{ to: `/orgs/${view_org.id}?tab=channels`, label: 'Notifications', icon: Bell, active: notif_tab },
 		{ to: `/orgs/${view_org.id}?tab=settings`, label: 'Org settings', icon: Settings, active: org_tab !== null && org_tab !== 'members' && org_tab !== 'scopes' && !notif_tab },
 	] : [];
 
