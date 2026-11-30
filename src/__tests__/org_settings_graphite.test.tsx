@@ -142,6 +142,17 @@ describe('Organization page', () => {
 		expect(calls.some((c) => c.url === '/v1/orgs/add_member')).toBe(false);
 	});
 
+	it('an emailed invite also offers its link to copy and share', async () => {
+		route_fetch({ '/v1/org_page/get': () => ({ ok: true, data: org_data() }), '/v1/invitations/create': (b) => created(b, { invite_url: 'https://app.example.test/invite/s3nt' }) });
+		open_org();
+		fireEvent.change(await screen.findByLabelText('Email to invite'), { target: { value: 'z@x.com' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+		const sent = await screen.findByTestId('sent-result');
+		expect(sent).toHaveTextContent('Invite sent to z@x.com.');
+		expect(within(sent).getByTestId('share-invite-link')).toHaveTextContent('Or share the link yourself:');
+		expect(within(sent).getByTestId('copy-invite-link')).toHaveAttribute('title', 'https://app.example.test/invite/s3nt');
+	});
+
 	it('Invite without email set up shows the link to copy; an existing member says so', async () => {
 		let n = 0;
 		route_fetch({
@@ -175,9 +186,21 @@ describe('Organization page', () => {
 		const pending = screen.getByTestId('invite-new@x.com');
 		expect(within(pending).getByText('Pending')).toBeInTheDocument();
 		expect(pending).toHaveTextContent('expires 15 Oct');
+		// The row's link (Core API 9) to copy and share; none without one.
+		expect(within(pending).queryByTestId('copy-invite-link')).toBeNull();
 		fireEvent.click(within(pending).getByRole('button', { name: 'Send again' }));
 		expect(await screen.findByTestId('sent-result')).toHaveTextContent('Invite sent again to new@x.com.');
 		expect(calls.find((c) => c.url === '/v1/invitations/create')?.body).toEqual({ target_type: 'org', org_id: 'o1', email: 'new@x.com', role: 'member' });
+	});
+
+	it('a pending invite with its link (Core API 9) has Copy link next to Send again', async () => {
+		const data = org_data();
+		(data.invites as Array<Record<string, unknown>>)[0].invite_url = 'https://app.example.test/invite/p3nd';
+		route_fetch({ '/v1/org_page/get': () => ({ ok: true, data }) });
+		open_org();
+		const pending = await screen.findByTestId('invite-new@x.com');
+		expect(within(pending).getByTestId('copy-invite-link')).toHaveAttribute('title', 'https://app.example.test/invite/p3nd');
+		expect(within(pending).getByRole('button', { name: 'Send again' })).toBeInTheDocument();
 	});
 
 	it('the Deleted chip lists former members', async () => {
