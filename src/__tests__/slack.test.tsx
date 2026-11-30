@@ -7,7 +7,8 @@ const auth = { user: { id: 'u1', username: 'ann', display_name: 'Ann', email: 'a
 const stable_fetch = (url: string, init?: RequestInit) => fetch(url, init);
 vi.mock('@/lib/auth_context', () => ({ useAuth: () => auth, useAuthFetch: () => stable_fetch }));
 
-import { Slack_callback_page, Slack_panel, slack_failure_text, type Slack_install } from '@/components/graphite/g_slack';
+import { Slack_callback_page, Slack_channel_picker, Slack_dm_form, Slack_panel, slack_failure_text, type Slack_install } from '@/components/graphite/g_slack';
+import { Destinations_editor, draft_to_destination } from '@/pages/notification_center_page';
 
 const ORG = '11111111-2222-3333-4444-555555555555';
 const NONE: Slack_install = { available: true, status: 'not_connected', team: null, installed_by: null, installed_at: null, failed_at: null };
@@ -113,5 +114,51 @@ describe('/slack/callback', () => {
 		first.unmount();
 		open('?code=good');
 		expect(await screen.findByText(/This Slack link is incomplete/)).toBeInTheDocument();
+	});
+});
+
+describe('the Slack channel picker', () => {
+	it('Slack not connected: says where an org admin connects it', async () => {
+		route_fetch({ '/v1/slack/get_channels': () => ({ ok: false, error: { code: 'slack_not_connected', message: 'Slack isn’t connected' } }) });
+		render(<MemoryRouter><Slack_channel_picker org_id={ORG} taken={[]} on_pick={vi.fn()} /></MemoryRouter>);
+		const note = await screen.findByTestId('slack-picker-not-connected');
+		expect(note).toHaveTextContent('An org admin connects it in Org settings › Slack');
+		expect(screen.getByRole('link', { name: 'Org settings › Slack' })).toHaveAttribute('href', `/orgs/${ORG}?tab=slack`);
+	});
+
+	it('Refresh from Slack reads Slack again; a channel already added can’t be picked twice', async () => {
+		const calls = route_fetch({ '/v1/slack/get_channels': () => ({ ok: true, data: { items: [{ id: 'C1', name: 'deploys', is_private: false }], total: 1, next_cursor: null } }) });
+		render(<MemoryRouter><Slack_channel_picker org_id={ORG} taken={['Slack · #deploys']} on_pick={vi.fn()} /></MemoryRouter>);
+		expect(await screen.findByRole('button', { name: /deploys/ })).toBeDisabled();
+		fireEvent.click(screen.getByRole('button', { name: 'Refresh from Slack' }));
+		await waitFor(() => expect(calls.filter((c) => c.url === '/v1/slack/get_channels').map((c) => c.body)).toEqual([{ org_id: ORG }, { org_id: ORG, refresh: true }]));
+	});
+});
+
+describe('your Slack DMs', () => {
+	const ACME = { id: ORG, name: 'Acme', team: 'Acme Slack' };
+
+	it('Add matches you by email; no match: says so and opens Pick my Slack account; picking adds that account', async () => {
+		route_fetch({ '/v1/slack/get_people': () => ({ ok: true, data: { items: [{ id: 'U3MARIA', name: 'Maria', real_name: 'Maria Lopez' }, { id: 'U1ELAN', name: 'Elan', real_name: 'Elan Amir' }], total: 2, next_cursor: null } }) });
+		const on_add = vi.fn(async (_org: string, user_id?: string) => (user_id ? null : 'No one in this org’s Slack has your email (k@x.com) — pick your Slack account'));
+		render(<MemoryRouter><Slack_dm_form orgs={[ACME]} on_add={on_add} /></MemoryRouter>);
+		expect(screen.getByTestId('slack-dm-form')).toHaveTextContent('Messages from CliqHub’s app in Acme Slack, for Acme’s events');
+		fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent('pick your Slack account');
+		fireEvent.change(await screen.findByLabelText('Search Slack people'), { target: { value: 'lopez' } });
+		fireEvent.click(await screen.findByRole('button', { name: /Maria/ }));
+		await waitFor(() => expect(on_add).toHaveBeenLastCalledWith(ORG, 'U3MARIA'));
+		expect(on_add).toHaveBeenNthCalledWith(1, ORG, undefined);
+	});
+
+	it('offered on your own channel only where an org has Slack connected; it adds { slack_dm, org_id }', () => {
+		const none = render(<MemoryRouter><Destinations_editor items={[]} where="you" on_add={vi.fn()} on_remove={vi.fn()} /></MemoryRouter>);
+		expect(screen.queryByRole('option', { name: /Slack DMs/ })).toBeNull();
+		none.unmount();
+		render(<MemoryRouter><Destinations_editor items={[]} where="you" on_add={vi.fn()} on_remove={vi.fn()} slack_dm_orgs={[ACME]} /></MemoryRouter>);
+		expect(screen.getByRole('option', { name: /Slack DMs/ })).toBeInTheDocument();
+		expect(screen.queryByRole('option', { name: /Slack channel/ })).toBeNull();
+		expect(draft_to_destination({ type: 'slack_dm', value: ORG })).toEqual({ type: 'slack_dm', org_id: ORG });
+		expect(draft_to_destination({ type: 'slack_dm', value: ORG, user_id: 'U1' })).toEqual({ type: 'slack_dm', org_id: ORG, user_id: 'U1' });
 	});
 });

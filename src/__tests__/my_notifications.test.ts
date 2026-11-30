@@ -20,7 +20,7 @@ function rule(id: string, event: string, channel_id: string, over: Partial<Notif
 const me: Me = { id: 'u1', email: 's@x.com' };
 
 describe('rule_reach', () => {
-	const slack = channel('slack', [{ type: 'slack', label: 'Slack webhook …/abcd' }]);
+	const slack = channel('slack', [{ type: 'slack_channel', label: 'Slack · #deploys' }]);
 	const inapp = channel('inapp', [{ type: 'cliqhub', label: 'In-app (CliqHub)' }]);
 
 	it('an email to your address (any case) → your email; someone else’s email is shared', () => {
@@ -32,7 +32,7 @@ describe('rule_reach', () => {
 
 	it('in-app on an org or realm channel → the inbox; Slack alone → not to you, posted to Slack', () => {
 		expect(rule_reach(rule('a', 'run.failed', 'inapp'), inapp, me).reach).toBe('inbox');
-		expect(rule_reach(rule('b', 'run.failed', 'slack'), slack, me)).toMatchObject({ reach: 'none', shared: ['Slack webhook …/abcd'] });
+		expect(rule_reach(rule('b', 'run.failed', 'slack'), slack, me)).toMatchObject({ reach: 'none', shared: ['Slack · #deploys'] });
 	});
 
 	it('your personal channel: you, directly, nothing shared', () => {

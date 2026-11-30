@@ -26,7 +26,7 @@ import { Notifications_panel } from '@/components/graphite/g_notifications';
 const org_a = { kind: 'org' as const, org_id: ORG_A, org_slug: 'measureone', realm_id: null, realm_slug: null };
 const ch = (id: string, name: string, kind: 'org' | 'realm' | 'personal' = 'org', enabled = true) => ({
 	id, name, owner: { kind, org_id: ORG_A, org_slug: 'measureone', realm_id: kind === 'realm' ? 'r-prod' : null, realm_slug: kind === 'realm' ? 'prod-us' : null, user_id: kind === 'personal' ? 'u1' : null },
-	destinations: [{ type: 'slack', label: `Slack ${name}` }], enabled, rule_count: 1, system_key: null, locked: false, lock_reason: null,
+	destinations: [{ type: 'slack_channel', label: `Slack · #${name}` }], enabled, rule_count: 1, system_key: null, locked: false, lock_reason: null,
 });
 const rule = (id: string, event: string, channel_id: string, channel_name: string, over: Record<string, unknown> = {}) => ({
 	id, event, scope: org_a, channel_id, channel_name, priority: 0, replaces: [], system_key: null, locked: false, lock_reason: null, enabled: true, ...over,
@@ -327,7 +327,8 @@ describe('Notifications — channels', () => {
 	});
 
 	it('New channel: a name, then destinations from "Add destination…" (each removable); it belongs to this realm', async () => {
-		const calls = route_fetch(realm_center, (u) => (u.endsWith('/notification_channels/create') ? { body: { ok: true, data: { id: 'ch-new', name: 'Platform' } } } : null));
+		const calls = route_fetch(realm_center, (u) => (u.endsWith('/notification_channels/create') ? { body: { ok: true, data: { id: 'ch-new', name: 'Platform' } } }
+			: u === '/v1/slack/get_channels' ? { body: { ok: true, data: { items: [{ id: 'C1DEPLOYS', name: 'deploys', is_private: false }, { id: 'G9SECRET', name: 'secret', is_private: true }], total: 2, next_cursor: null } } } : null));
 		render_panel(true, 'channels');
 		fireEvent.click(await screen.findByRole('button', { name: /New channel/ }));
 		const drawer = screen.getByRole('dialog', { name: 'New channel' });
@@ -350,9 +351,13 @@ describe('Notifications — channels', () => {
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
 		await waitFor(() => expect(within(drawer).queryByLabelText('To')).toBeNull());
 		// A second destination, then a third removed again.
-		fireEvent.change(within(drawer).getByLabelText('Add destination'), { target: { value: 'slack' } });
-		fireEvent.change(within(drawer).getByLabelText('Slack webhook URL'), { target: { value: 'https://hooks.slack.com/services/T/B/x' } });
-		fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
+		// A Slack channel, picked from the org's Slack (CliqHub's Slack app); a private one shows with a lock.
+		fireEvent.change(within(drawer).getByLabelText('Add destination'), { target: { value: 'slack_channel' } });
+		expect(await within(drawer).findByTestId('slack-picker-count')).toHaveTextContent('2 channels CliqHub can post in.');
+		expect(within(drawer).getByLabelText('Private')).toBeInTheDocument();
+		fireEvent.change(within(drawer).getByLabelText('Search Slack channels'), { target: { value: '#dep' } });
+		expect(within(within(drawer).getByRole('list', { name: 'Slack channels' })).getAllByRole('button')).toHaveLength(1);
+		fireEvent.click(within(drawer).getByRole('button', { name: /deploys/ }));
 		fireEvent.change(await within(drawer).findByLabelText('Add destination'), { target: { value: 'webhook' } });
 		fireEvent.change(within(drawer).getByLabelText('URL'), { target: { value: 'https://pd.example/hook' } });
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
@@ -362,7 +367,7 @@ describe('Notifications — channels', () => {
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/create', body: {
 			name: 'Platform', realm_id: 'r-prod', destinations: [
 				{ type: 'email', address: 'a@x.com, b@x.com', cc: 'c@x.com' },
-				{ type: 'slack', webhook_url: 'https://hooks.slack.com/services/T/B/x' },
+				{ type: 'slack_channel', channel_id: 'C1DEPLOYS', name: 'deploys' },
 			],
 		} }));
 	});
@@ -389,7 +394,7 @@ describe('Notifications — channels', () => {
 	it('a channel\'s details: add a destination and remove one, each saved (the BFF fills in the rest of the list)', async () => {
 		const calls = route_fetch(() => {
 			const d = center();
-			d.channels = d.channels.map((c) => (c.id === 'ch-eng' ? { ...c, destinations: [{ type: 'slack', label: 'Slack ••••1234' }, { type: 'email', label: 'ops@x.com' }] } : c));
+			d.channels = d.channels.map((c) => (c.id === 'ch-eng' ? { ...c, destinations: [{ type: 'slack_channel', label: 'Slack · #deploys' }, { type: 'email', label: 'ops@x.com' }] } : c));
 			return d;
 		}, (u) => (u.endsWith('/notification_channels/update') ? { body: { ok: true, data: { id: 'ch-eng', destinations: [] } } } : null));
 		render_panel(false, 'channels');
@@ -406,7 +411,7 @@ describe('Notifications — channels', () => {
 	it('a channel\'s details: Channels or people opens Send to — search, tick several, untick one to remove it, save', async () => {
 		const calls = route_fetch(() => {
 			const d = center();
-			d.channels = d.channels.map((c) => (c.id === 'ch-eng' ? { ...c, destinations: [{ type: 'slack', label: 'Slack ••••1234' }, { type: 'channel_ref', label: 'oncall' }] } : c));
+			d.channels = d.channels.map((c) => (c.id === 'ch-eng' ? { ...c, destinations: [{ type: 'slack_channel', label: 'Slack · #deploys' }, { type: 'channel_ref', label: 'oncall' }] } : c));
 			return d;
 		}, (u) => (u === '/v1/orgs/get_reviewable_targets'
 			? { body: { ok: true, data: {

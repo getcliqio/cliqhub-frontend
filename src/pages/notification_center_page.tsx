@@ -6,6 +6,7 @@
  *
  * The route `/notifications` (the old Events page) now redirects to where notifications live.
  */
+import { Slack_channel_picker, Slack_dm_form, type Slack_org } from '@/components/graphite/g_slack';
 import { useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { Lock, Plus, X } from 'lucide-react';
@@ -33,7 +34,7 @@ const LABEL = 'mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.07em
 /* ------------------------------------------------------------------ */
 /* Small pieces                                                        */
 
-const DEST_GLYPH: Record<string, string> = { slack: '#', email: '@', webhook: '↗', http: '↗', jira: 'J', cliqhub: '◉', channel_ref: '→' };
+const DEST_GLYPH: Record<string, string> = { slack_channel: '#', slack_dm: 'S', email: '@', webhook: '↗', http: '↗', jira: 'J', cliqhub: '◉', channel_ref: '→' };
 
 /** The built-ins that reach every member, each the way they chose (their personal channel). */
 const MEMBERS_KEYS: ReadonlySet<string> = new Set(['org.in_app', 'realm.members']);
@@ -100,8 +101,11 @@ export function Drawer({ title, on_close, children, label }: { title: string; on
 /** What a channel name may use (Core's rule): letters, digits, - and _, up to 64. */
 const CHANNEL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** A destination being added; for `channel_ref` the value is a channel's or a person's name. */
-export type Dest_draft = { type: 'cliqhub' | 'slack' | 'email' | 'webhook' | 'channel_ref'; value: string; cc?: string; bcc?: string };
+/**
+ * A destination being added; for `channel_ref` the value is a channel's or a person's name; for `slack_channel` the
+ * Slack channel's id, with its `name` (picked from the org's Slack, PLAN-cliqhub-slack-app.md).
+ */
+export type Dest_draft = { type: 'cliqhub' | 'slack_channel' | 'slack_dm' | 'email' | 'webhook' | 'channel_ref'; value: string; cc?: string; bcc?: string; name?: string; user_id?: string };
 
 /** A comma-separated address list, tidied (empty → undefined). */
 function addresses(v: string | undefined): string | undefined {
@@ -110,7 +114,9 @@ function addresses(v: string | undefined): string | undefined {
 }
 
 export function draft_to_destination(d: Dest_draft): Record<string, unknown> {
-	if (d.type === 'slack') return { type: 'slack', webhook_url: d.value.trim() };
+	if (d.type === 'slack_channel') return { type: 'slack_channel', channel_id: d.value.trim(), ...(d.name ? { name: d.name } : {}) };
+	// Your Slack DMs, in the org `value`: matched by your email, or the account you picked (`user_id`).
+	if (d.type === 'slack_dm') return { type: 'slack_dm', org_id: d.value, ...(d.user_id ? { user_id: d.user_id } : {}) };
 	if (d.type === 'email') {
 		const cc = addresses(d.cc);
 		const bcc = addresses(d.bcc);
@@ -279,16 +285,19 @@ export function Channels_tab({ data, scope, reload, realm_filter }: { data: Noti
 const DEST_TYPES: Array<{ type: Dest_draft['type']; label: string; hint: string }> = [
 	{ type: 'cliqhub', label: 'In-app', hint: 'In the CliqHub inbox' },
 	{ type: 'email', label: 'Email', hint: 'To one or more addresses' },
-	{ type: 'slack', label: 'Slack', hint: 'Post in a Slack channel' },
+	{ type: 'slack_channel', label: 'Slack channel', hint: 'Post in a channel of your Slack (CliqHub’s Slack app)' },
+	{ type: 'slack_dm', label: 'Slack DMs', hint: 'Messages from CliqHub’s Slack app, to you' },
 	{ type: 'webhook', label: 'Webhook', hint: 'Send to another tool' },
 	{ type: 'channel_ref', label: 'Channels or people', hint: 'Pass it on to other channels, or to people their way' },
 ];
-const DEST_NAME: Record<string, string> = { cliqhub: 'In-app', email: 'Email', slack: 'Slack', webhook: 'Webhook', http: 'HTTP', jira: 'Jira', channel_ref: 'Channel or person' };
+const DEST_NAME: Record<string, string> = { cliqhub: 'In-app', email: 'Email', slack_channel: 'Slack', slack_dm: 'Slack DMs', webhook: 'Webhook', http: 'HTTP', jira: 'Jira', channel_ref: 'Channel or person' };
 
 /** How a destination not yet saved reads in the list. */
 function draft_label(d: Dest_draft): string {
 	if (d.type === 'cliqhub') return 'CliqHub inbox';
 	if (d.type === 'channel_ref') return d.value.trim();
+	if (d.type === 'slack_channel') return `#${d.name ?? d.value}`;
+	if (d.type === 'slack_dm') return 'Slack DMs';
 	if (d.type === 'email') return [addresses(d.value), addresses(d.cc) && `cc ${addresses(d.cc)}`, addresses(d.bcc) && `bcc ${addresses(d.bcc)}`].filter(Boolean).join(' · ');
 	try { return `${new URL(d.value.trim()).host}/…`; } catch { return d.value.trim(); }
 }
@@ -299,7 +308,7 @@ function draft_label(d: Dest_draft): string {
  * people and adds several at once. Used by New channel (nothing saved until Create) and a channel's details
  * (each add / remove is saved). `on_add` / `on_remove` return an error to show, or null.
  */
-export function Destinations_editor({ items, where, on_add, on_remove, locked, picker }: {
+export function Destinations_editor({ items, where, on_add, on_remove, locked, picker, slack_dm_orgs }: {
 	items: Array<{ type: string; label: string }>;
 	/** Who sees in-app messages, e.g. "prod-us" or "Acme". */
 	where: string;
@@ -309,6 +318,8 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 	locked?: (item: { type: string; label: string }) => string | null;
 	/** Where to search for channels and people (an org's or realm's channel); without it they can't be added. */
 	picker?: { org_id: string; realm_id?: string; where: string; self?: string };
+	/** Your own channel: the orgs whose Slack is connected, where you can add your Slack DMs. */
+	slack_dm_orgs?: Slack_org[];
 }) {
 	const [type, set_type] = useState<Dest_draft['type'] | ''>('');
 	// Channels and people this channel passes it on to (channel_ref), and where each is in the list.
@@ -355,7 +366,8 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 			<div className={`flex flex-col gap-2 rounded-md border p-2.5 ${type ? 'border-[var(--g-acc-line)] bg-[var(--g-acc-soft)]' : 'border-dashed border-[var(--g-line-strong)]'}`}>
 				<select aria-label="Add destination" value={type} onChange={(e) => { set_type(e.target.value as Dest_draft['type'] | ''); set_value(''); set_cc(''); set_bcc(''); set_error(null); }} className={INPUT}>
 					<option value="">+ Add destination…</option>
-					{DEST_TYPES.filter((t) => t.type !== 'channel_ref' || picker).map((t) => <option key={t.type} value={t.type}>{t.label} — {t.hint}</option>)}
+					{/* Channels, people and Slack channels belong on shared channels (they need the org to search). */}
+					{DEST_TYPES.filter((t) => (t.type === 'slack_dm' ? Boolean(slack_dm_orgs?.length) : (t.type !== 'channel_ref' && t.type !== 'slack_channel') || picker)).map((t) => <option key={t.type} value={t.type}>{t.label} — {t.hint}</option>)}
 				</select>
 				{type === 'channel_ref' && picker ? (
 					<Send_to_drawer
@@ -391,12 +403,27 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 						<p className="text-[11.5px] text-[var(--g-ink-3)]">Separate addresses with commas.</p>
 					</div>
 				) : null}
-				{type === 'slack' ? (
-					<div onKeyDown={keys}>
-						<label className={LABEL} htmlFor="nc-slack">Slack webhook URL</label>
-						<input id="nc-slack" autoFocus value={value} onChange={(e) => { set_value(e.target.value); set_error(null); }} placeholder="https://hooks.slack.com/services/…" className={`${INPUT} g-mono`} />
-						<p className="mt-1.5 text-[11.5px] text-[var(--g-ink-3)]">In Slack, add an Incoming Webhook to the channel you want, then paste its URL here.</p>
-					</div>
+				{type === 'slack_dm' && slack_dm_orgs?.length ? (
+					<Slack_dm_form
+						orgs={slack_dm_orgs}
+						on_add={async (org_id, user_id) => {
+							const err = await on_add([{ type: 'slack_dm', value: org_id, ...(user_id ? { user_id } : {}) }]);
+							if (!err) reset();
+							return err;
+						}}
+					/>
+				) : null}
+				{type === 'slack_channel' && picker ? (
+					<Slack_channel_picker
+						org_id={picker.org_id}
+						taken={items.filter((d) => d.type === 'slack_channel').map((d) => d.label)}
+						on_pick={async (c) => {
+							set_busy(true);
+							const err = await on_add([{ type: 'slack_channel', value: c.id, name: c.name }]);
+							set_busy(false);
+							if (err) set_error(err); else reset();
+						}}
+					/>
 				) : null}
 				{type === 'webhook' ? (
 					<div onKeyDown={keys}>
@@ -405,7 +432,7 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 						<p className="mt-1.5 text-[11.5px] text-[var(--g-ink-3)]">Each message is sent to this address, for tools like PagerDuty.</p>
 					</div>
 				) : null}
-				{type && type !== 'channel_ref' ? (
+				{type && type !== 'channel_ref' && type !== 'slack_channel' && type !== 'slack_dm' ? (
 					<div className="flex gap-2">
 						<button type="button" disabled={busy} onClick={() => void add()} className={PRIMARY}>{busy ? 'Adding…' : 'Add'}</button>
 						<button type="button" onClick={reset} className={ROW_ACTION_CLS}>Cancel</button>

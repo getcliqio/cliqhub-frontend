@@ -8,6 +8,7 @@
  * Org-wide settings moved: agents → /agents, channels/notifications → /notifications,
  * members/roles/Jira/A2A → Manage › Organization. Old ?tab= values redirect.
  */
+import { use_slack_orgs } from '@/components/graphite/g_slack';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { Plus } from 'lucide-react';
@@ -286,7 +287,8 @@ function my_label(d: Record<string, unknown>, my_email: string | null): string {
 	const host = (u: unknown) => { try { return `${new URL(String(u)).host}/…`; } catch { return String(u ?? ''); } };
 	if (d.type === 'cliqhub') return 'Your CliqHub inbox';
 	if (d.type === 'email') return d.account === true ? `${my_email ?? 'Your account email'} (your account email)` : [d.address, d.cc && `cc ${d.cc}`, d.bcc && `bcc ${d.bcc}`].filter(Boolean).join(' · ');
-	if (d.type === 'slack') return `Slack · ${host(d.webhook_url)}`;
+	if (d.type === 'slack_channel') return `Slack · #${String(d.name ?? d.channel_id ?? '')}`;
+	if (d.type === 'slack_dm') return `Slack DMs · @${String(d.name ?? d.user_id ?? 'you')}`;
 	if (d.type === 'webhook' || d.type === 'http') return host(d.url);
 	return String(d.type);
 }
@@ -434,6 +436,9 @@ function Person_layer({ person, save }: { person: Person; save: (c: Person_chang
 /** Settings › Notifications — how to reach me (my personal channel), and what reaches me. */
 function My_notifications() {
 	const { user } = useAuth();
+	// Where you can add your Slack DMs: your orgs whose Slack is connected.
+	const overview = use_overview();
+	const slack_orgs = use_slack_orgs((overview.data?.orgs ?? []).filter((o) => o.status === 'ok'));
 	const post = use_post();
 	const read = use_bff_read<Array<{ id: string; name: string; destinations: Array<Record<string, unknown>>; person?: Person }>>('/v1/notification_channels/get', { mine: true }, { fallback_error: 'Could not load your notification settings.' });
 	const mine = read.data?.[0] ?? null;
@@ -471,6 +476,7 @@ function My_notifications() {
 							locked={(d) => (d.type === 'cliqhub' ? 'Always on — you always get it in your CliqHub inbox' : null)}
 							on_add={(ds) => change({ add_destinations: ds.map(draft_to_destination) })}
 							on_remove={(i) => change({ remove_destination: { index: i, type: items[i]!.type } })}
+							slack_dm_orgs={slack_orgs}
 						/>
 					</div>
 				) : null}
