@@ -331,10 +331,29 @@ function Phase_body({ p, s, ...x }: Story_props & { p: Run_detail_phase; s: stri
 	);
 }
 
+/**
+ * How long a phase ran in this attempt, in ms; null when it didn't run in it. A skipped phase never counts: on a
+ * resume the phases before the resume point are kept from the earlier attempt and marked skipped, keeping their
+ * old start but ending at the resume, so their start-to-end is the gap between attempts (seen 30 Nov:
+ * "9 phases done · 3h 48m" on a 52-minute run).
+ */
+export function phase_ms(p: Pick<Run_detail_phase, 'status' | 'started_at' | 'completed_at'>, now: number = Date.now()): number | null {
+	if (p.status === 'skipped' || !p.started_at) return null;
+	return (p.completed_at ?? now) - p.started_at;
+}
+
 function phase_time(p: Run_detail_phase, s: string): string {
 	if (WAITING.has(s) && p.started_at) return `waiting ${format_duration(Date.now() - p.started_at)}`;
-	if (!p.started_at) return '';
-	return format_duration((p.completed_at ?? Date.now()) - p.started_at);
+	if (p.status === 'skipped') return p.started_at ? 'kept' : '';
+	const ms = phase_ms(p);
+	return ms == null ? '' : format_duration(ms);
+}
+
+/** A fold's time: the phases that ran in this attempt; "kept" when all of them come from an earlier one. */
+export function fold_time(phases: Array<Pick<Run_detail_phase, 'status' | 'started_at' | 'completed_at'>>): string {
+	const ran = phases.map((p) => phase_ms(p)).filter((ms): ms is number => ms != null);
+	if (ran.length) return format_duration(ran.reduce((n, ms) => n + ms, 0));
+	return phases.some((p) => p.status === 'skipped' && p.started_at) ? 'kept' : '';
 }
 
 function Phase_line({ p, s, open, toggle, x }: { p: Run_detail_phase; s: string; open: boolean; toggle: () => void; x: Story_props }) {
@@ -397,14 +416,13 @@ export function Run_story(x: Story_props) {
 			{items.map((it) => {
 				if (it.kind === 'phase') return line(it.phase);
 				const open = toggled.get(it.key) ?? false;
-				const total = it.phases.reduce((n, p) => n + (p.started_at ? (p.completed_at ?? p.started_at) - p.started_at : 0), 0);
 				return (
 					<li key={it.key} data-testid="phase-fold">
 						<button type="button" aria-expanded={open} onClick={() => set_toggled((m) => new Map(m).set(it.key, !open))} className="grid w-full grid-cols-[12px_14px_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-[8px] px-2 py-2 text-left text-[12.5px] text-[var(--g-ink-3)] hover:bg-[var(--g-soft)]">
 							<span aria-hidden className="text-[10px] text-[var(--g-ink-4)]">{open ? '▾' : '▸'}</span>
 							<State_dot state="completed" />
 							<span className="truncate">{it.phases.length} phases done · {it.phases.slice(0, 3).map((p) => p.phase).join(', ')}{it.phases.length > 3 ? '…' : ''}</span>
-							<span className="g-mono text-[11.5px]">{total ? format_duration(total) : ''}</span>
+							<span className="g-mono text-[11.5px]" title="Phases kept from an earlier attempt don't count">{fold_time(it.phases)}</span>
 						</button>
 						{open ? <ol className="ml-4 flex flex-col gap-0.5 border-l border-[var(--g-line)] pl-1">{it.phases.map(line)}</ol> : null}
 					</li>

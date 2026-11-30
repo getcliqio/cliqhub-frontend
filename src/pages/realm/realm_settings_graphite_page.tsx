@@ -21,7 +21,7 @@ import { Realm_nav } from '@/components/graphite/realm_nav';
 import { ROW_ACTION_CLS } from '@/components/graphite/g_kinds';
 import { Blocking_error } from '@/pages/realm/realm_inbox_page';
 import { Sort_th, sort_rows, use_table_sort } from '@/components/graphite/g_sort';
-import { use_invite } from '@/components/graphite/g_invites';
+import { Copy_link, use_invite } from '@/components/graphite/g_invites';
 import { Side_tabs, Top_tabs, type Side_tab } from '@/components/graphite/g_side_tabs';
 
 const INPUT = 'h-9 rounded-md border border-[var(--g-line)] bg-[var(--g-bg)] px-2.5 text-[13px] text-[var(--g-ink)] outline-none focus:border-[var(--g-acc-line)]';
@@ -201,6 +201,7 @@ function Members({ data, admin, post, reload }: { data: Realm_settings_data; adm
 						{data.invites.map((i) => (
 							<li key={i.invite_id} className="flex items-center gap-3 px-4 py-2.5 text-[12.5px]">
 								<span className="flex-1">{i.email} <span className="text-[var(--g-ink-3)]">· {i.role}{i.expires_at ? ` · expires ${new Date(i.expires_at).toLocaleDateString()}` : ''}</span></span>
+								{admin && i.invite_url ? <Copy_link url={i.invite_url} /> : null}
 								{admin ? <button type="button" onClick={() => void run('/v1/invitations/revoke', { invite_id: i.invite_id }, `Invite to ${i.email} revoked.`)} className="text-[12px] text-[var(--g-ink-3)] hover:text-[var(--g-bad)]">Revoke</button> : null}
 							</li>
 						))}

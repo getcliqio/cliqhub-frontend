@@ -20,7 +20,7 @@ export interface Invite_create_data {
 	expires_at: string;
 	resent: boolean;
 	email_sent: boolean;
-	/** Set only when the email could not be sent. */
+	/** The accept link, to share yourself (with or without the email; null when Core can't give it). */
 	invite_url: string | null;
 }
 
@@ -36,6 +36,8 @@ export interface Invite_row {
 	last_sent_at: string | null;
 	expires_at: string;
 	created_at: string;
+	/** A pending invite's accept link, to copy and share (Core API 9; absent before). */
+	invite_url?: string | null;
 }
 
 /** `invitations/get_by_token` — the public preview behind the email link. */
@@ -52,6 +54,8 @@ export interface Invite_preview {
 	/** false → the page offers the new-account form. */
 	account_exists: boolean;
 	expires_at: string;
+	/** A closed invite whose person has a newer open invite: the page points to that email. */
+	newer_invite_pending?: boolean;
 }
 
 /**

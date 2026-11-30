@@ -155,7 +155,7 @@ describe('Invite page · pending', () => {
 describe('Invite page · closed links', () => {
 	it.each([
 		['expired', 'This invite has expired', 'Ask Krupali Patel to send it again.'],
-		['revoked', 'This invite is no longer valid', 'Ask Krupali Patel for a new one.'],
+		['revoked', 'This invite was cancelled', 'Ask Krupali Patel, or another admin, to invite you again.'],
 		['accepted', 'This invite was already accepted', 'Sign in to CliqHub to continue.'],
 		['declined', 'This invite was declined', 'If that was a mistake, ask Krupali Patel to send it again.'],
 	] as const)('%s', async (status, title, body) => {
@@ -164,6 +164,14 @@ describe('Invite page · closed links', () => {
 		expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
 		expect(screen.getByText(body)).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+	});
+
+	it('a replaced link (a newer invite is waiting) points to the latest email, not back to the inviter', async () => {
+		route_fetch({ ...ORG, status: 'revoked', newer_invite_pending: true });
+		open('/invite/tok1');
+		expect(await screen.findByRole('heading', { name: 'A newer invite was sent to you' })).toBeInTheDocument();
+		expect(screen.getByText(new RegExp(`Open the most recent CliqHub invite to ${ORG.invitee_email}`))).toBeInTheDocument();
+		expect(screen.queryByText(/Ask Krupali Patel/)).toBeNull();
 	});
 
 	it('an unknown token says the link isn’t valid', async () => {

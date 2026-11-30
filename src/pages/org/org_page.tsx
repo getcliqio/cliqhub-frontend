@@ -26,7 +26,7 @@ import { Graphite_shell } from '@/components/graphite/graphite_shell';
 import { Avatar, Banner, Chips, Empty_row, Pill, TABLE_WRAP, TH, TR } from '@/components/graphite/g_admin';
 import { G_BTN, G_INPUT, G_PRIMARY, use_post } from '@/components/graphite/g_agents';
 import { Scope_slug_field, scope_slug } from '@/components/graphite/g_scope_slug';
-import { Member_status_pill, Org_invite_form, Org_status_pill, use_invite, Waiting_owner_banner } from '@/components/graphite/g_invites';
+import { Copy_link, Member_status_pill, Org_invite_form, Org_status_pill, use_invite, Waiting_owner_banner } from '@/components/graphite/g_invites';
 import { Org_mesh_panel } from '@/components/graphite/g_mesh';
 import { Slack_panel } from '@/components/graphite/g_slack';
 import { Side_tabs, Top_tabs } from '@/components/graphite/g_side_tabs';
@@ -156,6 +156,7 @@ function Members({ data, can_manage, can_invite_owner, reload }: { data: Org_pag
 								<td className="px-4"><Member_status_pill status="pending" /></td>
 								<td className="px-4 text-right">{can_manage ? (
 									<span className="inline-flex gap-2">
+										{i.invite_url ? <Copy_link url={i.invite_url} /> : null}
 										<button type="button" disabled={busy || invite.busy} onClick={() => void invite.send(i.email, i.role)} className={G_BTN}>Send again</button>
 										<button type="button" disabled={busy} onClick={() => void run('/v1/invitations/revoke', { invite_id: i.invite_id }, `Invite to ${i.email} revoked.`)} className={G_BTN}>Revoke</button>
 									</span>
