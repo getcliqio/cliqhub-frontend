@@ -19,6 +19,8 @@ import {
 	can_edit_org_channels,
 	can_edit_realm,
 	event_label,
+	EXTERNAL_DESTINATION_TYPES,
+	hug_use_labels,
 	type Notif_channel,
 	type Notification_center_data,
 } from '@/lib/notification_center';
@@ -165,7 +167,9 @@ export function Channels_tab({ data, scope, reload, realm_filter }: { data: Noti
 		const owner = c.owner.kind === 'realm' ? { realm_id: c.owner.realm_id } : { org_id: c.owner.org_id };
 		const res = await post('/v1/notification_channels/update', { id: c.id, ...owner, ...change });
 		if (!res.ok) return res.error;
-		set_msg({ tone: 'ok', text: done });
+		// What the change did to Hugs (adding external destinations makes it not huggable).
+		const warnings = ((res.data as { hug_warnings?: string[] } | null)?.hug_warnings ?? []);
+		set_msg({ tone: 'ok', text: [done, ...warnings].join(' ') });
 		await reload();
 		return null;
 	}
@@ -205,6 +209,8 @@ export function Channels_tab({ data, scope, reload, realm_filter }: { data: Noti
 											<button type="button" className="text-left font-semibold hover:underline" onClick={() => { set_open_id(c.id); set_msg(null); set_confirm_delete(false); }}>{c.name}</button>
 											{c.locked ? <span title={c.lock_reason ?? 'Built in'}><Lock aria-label="Built in" className="ml-1.5 inline h-3 w-3 text-[var(--g-ink-3)]" /></span> : null}
 											{c.enabled ? null : <span className="ml-2 rounded bg-[var(--g-soft)] px-1.5 text-[10.5px] text-[var(--g-ink-3)]">off</span>}
+											{c.huggable?.ok === false && c.owner.kind !== 'personal' ? <span className="ml-2 rounded bg-[var(--g-soft)] px-1.5 text-[10.5px] text-[var(--g-ink-3)]" title={c.huggable.reason ?? undefined} data-testid="not-huggable">not huggable</span> : null}
+											{c.used_for_hugs?.length ? <span className="ml-2 rounded bg-[var(--g-acc-soft)] px-1.5 text-[10.5px] text-[var(--g-acc)]" title={hug_use_labels(c.used_for_hugs).join(', ')} data-testid="used-for-hugs">Hugs</span> : null}
 										</td>
 										<td className="px-4 py-2.5 text-[var(--g-ink-2)]" data-testid="belongs-to">{belongs(c)}</td>
 										<td className="px-4 py-2.5"><span className="inline-flex items-center gap-2"><Dest_icons destinations={c.destinations} />{MEMBERS_KEYS.has(c.system_key ?? '') ? <span className="text-[11.5px] text-[var(--g-ink-3)]" data-testid="members-their-way">each member, their way</span> : null}</span></td>
@@ -229,8 +235,16 @@ export function Channels_tab({ data, scope, reload, realm_filter }: { data: Noti
 							<button type="button" aria-label="Close details" onClick={() => set_open_id(null)} className="ml-auto text-[var(--g-ink-3)] hover:text-[var(--g-ink)]"><X className="h-4 w-4" /></button>
 						</div>
 						<p className="text-[12.5px] text-[var(--g-ink-3)]">{belongs(open)}</p>
+						{open.owner.kind !== 'personal' && !open.system_key ? (
+							<div className="text-[12.5px]" data-testid="channel-hug-status">
+								{open.huggable?.ok === false
+									? <p><span className="rounded bg-[var(--g-soft)] px-1.5 py-px text-[11px] font-semibold">Not huggable</span> <span className="text-[var(--g-ink-3)]">{open.huggable.reason ?? 'Has external destinations'} — Hugs can’t ask it.</span></p>
+									: <p><span className="rounded bg-[var(--g-ok-soft)] px-1.5 py-px text-[11px] font-semibold text-[var(--g-ok)]">Huggable</span> <span className="text-[var(--g-ink-3)]">Hugs can ask it.</span></p>}
+								{hug_use_labels(open.used_for_hugs).length ? <p className="mt-1 text-[var(--g-ink-3)]">Used for Hugs: {hug_use_labels(open.used_for_hugs).join(', ')}</p> : null}
+							</div>
+						) : null}
 						<div>
-							<span className={LABEL}>Destinations</span>
+							<span className={LABEL}>Sends to</span>
 							{!open.locked && can_edit_channel(data, open) && open.owner.kind !== 'personal' ? (
 								<Destinations_editor
 									key={open.id} items={open.destinations} where={open.owner.kind === 'realm' ? open.owner.realm_slug ?? 'this realm' : scope.org?.display_name ?? 'this org'}
@@ -240,6 +254,7 @@ export function Channels_tab({ data, scope, reload, realm_filter }: { data: Noti
 										where: open.owner.kind === 'realm' ? open.owner.realm_slug ?? 'this realm' : scope.org?.display_name ?? 'this org',
 										self: open.name,
 									}}
+									hug={{ name: open.name, used_by: [...new Set((open.used_for_hugs ?? []).map((u) => u.team))] }}
 									on_add={(ds) => change_destinations(open, { add_destinations: ds.map(draft_to_destination) }, ds.length === 1 ? `${DEST_NAME[ds[0]!.type]} destination added.` : `${ds.length} destinations added.`)}
 									on_remove={(i) => open.destinations.length === 1
 										? Promise.resolve('A channel needs at least one destination. Add another first, or delete the channel.')
@@ -308,7 +323,7 @@ function draft_label(d: Dest_draft): string {
  * people and adds several at once. Used by New channel (nothing saved until Create) and a channel's details
  * (each add / remove is saved). `on_add` / `on_remove` return an error to show, or null.
  */
-export function Destinations_editor({ items, where, on_add, on_remove, locked, picker, slack_dm_orgs }: {
+export function Destinations_editor({ items, where, on_add, on_remove, locked, picker, slack_dm_orgs, hug }: {
 	items: Array<{ type: string; label: string }>;
 	/** Who sees in-app messages, e.g. "prod-us" or "Acme". */
 	where: string;
@@ -320,6 +335,12 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 	picker?: { org_id: string; realm_id?: string; where: string; self?: string };
 	/** Your own channel: the orgs whose Slack is connected, where you can add your Slack DMs. */
 	slack_dm_orgs?: Slack_org[];
+	/**
+	 * A shared channel (PLAN-gethugs-partner-notifications.md §R): its destinations shown apart — people and channels, and
+	 * external ones (email, Slack channels, webhooks) that make it not huggable — with a warning before the first external
+	 * one is added. `used_by`: the installed teams whose Hugs ask it.
+	 */
+	hug?: { name: string; used_by: string[] };
 }) {
 	const [type, set_type] = useState<Dest_draft['type'] | ''>('');
 	// Channels and people this channel passes it on to (channel_ref), and where each is in the list.
@@ -347,27 +368,55 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 		set_error(err);
 	}
 	const keys = (e: React.KeyboardEvent) => { if (e.key === 'Enter') void add(); if (e.key === 'Escape') { e.stopPropagation(); reset(); } };
+	// Huggable now, and about to get its first external destination: say what that does (always — used or not).
+	const huggable_now = !items.some((d) => EXTERNAL_DESTINATION_TYPES.has(d.type));
+	const external_warning = hug && type && EXTERNAL_DESTINATION_TYPES.has(type) && huggable_now
+		? `Adding ${type === 'email' ? 'an email address' : type === 'webhook' ? 'a webhook' : 'a Slack channel'} makes ${hug.name || 'this channel'} not huggable: Hugs can’t ask it.${hug.used_by.length ? ` Used for Hugs by ${hug.used_by.join(', ')}.` : ''}`
+		: null;
+	const external_items = hug ? items.map((d, i) => ({ ...d, i })).filter((d) => EXTERNAL_DESTINATION_TYPES.has(d.type)) : [];
+	const internal_items = items.map((d, i) => ({ ...d, i })).filter((d) => !hug || !EXTERNAL_DESTINATION_TYPES.has(d.type));
+	const row_of = (d: { type: string; label: string; i: number }) => (
+		<li key={`${d.type}-${d.i}`} className="flex items-center gap-2.5 rounded-md border border-[var(--g-line)] py-1.5 pl-2.5 pr-1.5 text-[12.5px]">
+			<Dest_icons destinations={[d]} />
+			<span className="min-w-0 flex-1"><span className="block text-[11px] text-[var(--g-ink-3)]">{DEST_NAME[d.type] ?? d.type}</span><span className="block truncate">{d.label}</span></span>
+			{locked?.(d)
+				? <span title={locked(d)!} aria-label={locked(d)!} className="grid h-7 w-7 place-items-center text-[var(--g-ink-4)]"><Lock aria-hidden className="h-3.5 w-3.5" /></span>
+				: <button type="button" disabled={busy} onClick={() => void remove(d.i)} aria-label={`Remove ${DEST_NAME[d.type] ?? d.type} destination`} className="grid h-7 w-7 place-items-center rounded-md text-[var(--g-ink-3)] hover:bg-[var(--g-bad-soft)] hover:text-[var(--g-bad)] disabled:opacity-50"><X className="h-3.5 w-3.5" /></button>}
+		</li>
+	);
 
 	return (
 		<div className="flex flex-col gap-2" data-testid="destinations">
-			{items.length ? (
-				<ul className="flex flex-col gap-1.5">
-					{items.map((d, i) => (
-						<li key={`${d.type}-${i}`} className="flex items-center gap-2.5 rounded-md border border-[var(--g-line)] py-1.5 pl-2.5 pr-1.5 text-[12.5px]">
-							<Dest_icons destinations={[d]} />
-							<span className="min-w-0 flex-1"><span className="block text-[11px] text-[var(--g-ink-3)]">{DEST_NAME[d.type] ?? d.type}</span><span className="block truncate">{d.label}</span></span>
-							{locked?.(d)
-								? <span title={locked(d)!} aria-label={locked(d)!} className="grid h-7 w-7 place-items-center text-[var(--g-ink-4)]"><Lock aria-hidden className="h-3.5 w-3.5" /></span>
-								: <button type="button" disabled={busy} onClick={() => void remove(i)} aria-label={`Remove ${DEST_NAME[d.type] ?? d.type} destination`} className="grid h-7 w-7 place-items-center rounded-md text-[var(--g-ink-3)] hover:bg-[var(--g-bad-soft)] hover:text-[var(--g-bad)] disabled:opacity-50"><X className="h-3.5 w-3.5" /></button>}
-						</li>
-					))}
-				</ul>
+			{hug ? (
+				<>
+					<div data-testid="internal-destinations">
+						<p className="mb-1 text-[11.5px] font-semibold text-[var(--g-ink-2)]">Destinations <span className="font-normal text-[var(--g-ink-3)]">— people and channels</span></p>
+						{internal_items.length ? <ul className="flex flex-col gap-1.5">{internal_items.map(row_of)}</ul> : <p className="rounded-md border border-dashed border-[var(--g-line)] px-2.5 py-2 text-[12.5px] text-[var(--g-ink-3)]">No people or channels yet.</p>}
+					</div>
+					<div data-testid="external-destinations">
+						<p className="mb-1 text-[11.5px] font-semibold text-[var(--g-ink-2)]">External destinations <span className="font-normal text-[var(--g-ink-3)]">— email, Slack channels, webhooks</span></p>
+						<p className="mb-1 text-[11.5px] text-[var(--g-ink-3)]">A channel with external destinations can’t be used for Hugs.</p>
+						{external_items.length ? <ul className="flex flex-col gap-1.5">{external_items.map(row_of)}</ul> : null}
+					</div>
+				</>
+			) : items.length ? (
+				<ul className="flex flex-col gap-1.5">{internal_items.map(row_of)}</ul>
 			) : <p className="rounded-md border border-dashed border-[var(--g-line)] px-2.5 py-2 text-[12.5px] text-[var(--g-ink-3)]">No destinations yet. Add one below.</p>}
 			<div className={`flex flex-col gap-2 rounded-md border p-2.5 ${type ? 'border-[var(--g-acc-line)] bg-[var(--g-acc-soft)]' : 'border-dashed border-[var(--g-line-strong)]'}`}>
 				<select aria-label="Add destination" value={type} onChange={(e) => { set_type(e.target.value as Dest_draft['type'] | ''); set_value(''); set_cc(''); set_bcc(''); set_error(null); }} className={INPUT}>
 					<option value="">+ Add destination…</option>
 					{/* Channels, people and Slack channels belong on shared channels (they need the org to search). */}
-					{DEST_TYPES.filter((t) => (t.type === 'slack_dm' ? Boolean(slack_dm_orgs?.length) : (t.type !== 'channel_ref' && t.type !== 'slack_channel') || picker)).map((t) => <option key={t.type} value={t.type}>{t.label} — {t.hint}</option>)}
+					{(() => {
+						const offered = DEST_TYPES.filter((t) => (t.type === 'slack_dm' ? Boolean(slack_dm_orgs?.length) : (t.type !== 'channel_ref' && t.type !== 'slack_channel') || picker));
+						const opt = (t: typeof offered[number]) => <option key={t.type} value={t.type}>{t.label} — {t.hint}</option>;
+						if (!hug) return offered.map(opt);
+						return (
+							<>
+								<optgroup label="Destinations">{offered.filter((t) => !EXTERNAL_DESTINATION_TYPES.has(t.type)).map(opt)}</optgroup>
+								<optgroup label="External destinations (not huggable)">{offered.filter((t) => EXTERNAL_DESTINATION_TYPES.has(t.type)).map(opt)}</optgroup>
+							</>
+						);
+					})()}
 				</select>
 				{type === 'channel_ref' && picker ? (
 					<Send_to_drawer
@@ -394,6 +443,7 @@ export function Destinations_editor({ items, where, on_add, on_remove, locked, p
 						}}
 					/>
 				) : null}
+				{external_warning ? <p role="note" className="rounded-md border border-[var(--g-warn-line)] bg-[var(--g-warn-soft)] px-2.5 py-1.5 text-[12px]" data-testid="not-huggable-warning">{external_warning}</p> : null}
 				{type === 'cliqhub' ? <p className="text-[12.5px] text-[var(--g-ink-3)]" data-testid="nc-in-app">Everyone in {where} sees these messages in their CliqHub inbox.</p> : null}
 				{type === 'email' ? (
 					<div className="grid gap-2" data-testid="nc-email" onKeyDown={keys}>
@@ -504,6 +554,7 @@ export function New_channel_form({ data, scope, on_cancel, on_saved }: {
 				<Destinations_editor
 					items={drafts.map((d) => ({ type: d.type, label: draft_label(d) }))} where={where}
 					picker={{ org_id, realm_id: realm?.id, where, self: name.trim() || undefined }}
+					hug={{ name: name.trim(), used_by: [] }}
 					on_add={async (ds) => { set_drafts((prev) => [...prev, ...ds.filter((d) => d.type !== 'channel_ref' || !prev.some((p) => p.type === 'channel_ref' && p.value.trim().toLowerCase() === d.value.trim().toLowerCase()))]); return null; }}
 					on_remove={async (i) => { set_drafts((prev) => prev.filter((_, j) => j !== i)); return null; }}
 				/>

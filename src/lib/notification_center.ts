@@ -27,6 +27,18 @@ export interface Notif_channel {
 	locked: boolean;
 	/** Why the channel is locked; null when it isn't. */
 	lock_reason: string | null;
+	/** Whether a Hug can ask it: no external destinations (PLAN-gethugs-partner-notifications.md §R); and why not. */
+	huggable?: { ok: boolean; reason: string | null };
+	/** The installed teams whose Hugs ask it. */
+	used_for_hugs?: Array<{ realm: string; team: string; phase: string }>;
+}
+
+/** Destinations outside CliqHub's people and channels: a channel with any can't be asked by a Hug (PLAN §R). */
+export const EXTERNAL_DESTINATION_TYPES: ReadonlySet<string> = new Set(['email', 'slack_channel', 'webhook', 'http', 'jira']);
+
+/** "@acme/kyc · review (prod)" for each Hug use, once each. */
+export function hug_use_labels(uses: Notif_channel['used_for_hugs']): string[] {
+	return [...new Set((uses ?? []).map((u) => `${u.team} · ${u.phase} (${u.realm})`))];
 }
 
 export interface Notif_rule {
