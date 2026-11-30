@@ -44,6 +44,15 @@ export function Account_status_pill({ status }: { status: User_status }) {
 	return <Pill tone={m.tone}>{m.label}</Pill>;
 }
 
+/** A Copy link button for an invite's accept link (pending invites, and right after inviting). */
+export function Copy_link({ url, label = 'Copy link' }: { url: string; label?: string }) {
+	const [copied, set_copied] = useState(false);
+	async function copy() {
+		try { await navigator.clipboard.writeText(url); set_copied(true); setTimeout(() => set_copied(false), 1500); } catch { /* clipboard unavailable */ }
+	}
+	return <button type="button" onClick={() => void copy()} className={G_BTN} title={url} data-testid="copy-invite-link">{copied ? 'Copied' : label}</button>;
+}
+
 /**
  * Says an email went out, or — when email isn't set up (`email_sent: false`) —
  * shows the link with a Copy button so the admin can send it themselves.
@@ -118,7 +127,14 @@ export function use_invite(target: Invite_target, on_sent: (data: Invite_create_
 	}
 	const view = outcome == null ? null
 		: outcome.kind === 'sent' ? (
-			<Sent_or_link email_sent={outcome.data.email_sent} url={outcome.data.invite_url} sent={<>{outcome.data.resent ? 'Invite sent again to' : 'Invite sent to'} <b>{outcome.data.email}</b>.</>} />
+			<Sent_or_link email_sent={outcome.data.email_sent} url={outcome.data.invite_url} sent={<>{outcome.data.resent ? 'Invite sent again to' : 'Invite sent to'} <b>{outcome.data.email}</b>.</>}>
+				{outcome.data.email_sent && outcome.data.invite_url ? (
+					<span className="mt-2 flex flex-wrap items-center gap-2" data-testid="share-invite-link">
+						<span className="text-[var(--g-ink-3)]">Or share the link yourself:</span>
+						<Copy_link url={outcome.data.invite_url} />
+					</span>
+				) : null}
+			</Sent_or_link>
 		) : outcome.kind === 'deleted' ? (
 			<Deleted_notice name={outcome.email} details={outcome.details} busy={busy} on_reactivate={() => void send(outcome.email, outcome.role, true)} on_cancel={() => set_outcome(null)} />
 		) : <p role="alert" className="w-full text-[12.5px] text-[var(--g-bad)]">{outcome.text}</p>;

@@ -23,10 +23,13 @@ function target_name(p: Invite_preview): string {
 	return p.org.display_name || p.org.slug;
 }
 
-/** What a used or dead invite says, keyed by its status. */
-function closed_text(status: Exclude<Invite_status, 'pending'>, inviter: string): { title: string; body: string } {
+/** What a used or dead invite says, keyed by its status. A replaced link points to the newer invite's email. */
+function closed_text(status: Exclude<Invite_status, 'pending'>, inviter: string, newer?: { email: string; target: string }): { title: string; body: string } {
+	if (newer && (status === 'revoked' || status === 'expired')) {
+		return { title: 'A newer invite was sent to you', body: `This link was replaced. Open the most recent CliqHub invite to ${newer.email} and use its link to join ${newer.target}. Don’t send yourself a new invite: that replaces the link again.` };
+	}
 	if (status === 'expired') return { title: 'This invite has expired', body: `Ask ${inviter} to send it again.` };
-	if (status === 'revoked') return { title: 'This invite is no longer valid', body: `Ask ${inviter} for a new one.` };
+	if (status === 'revoked') return { title: 'This invite was cancelled', body: `Ask ${inviter}, or another admin, to invite you again.` };
 	if (status === 'declined') return { title: 'This invite was declined', body: `If that was a mistake, ask ${inviter} to send it again.` };
 	return { title: 'This invite was already accepted', body: 'Sign in to CliqHub to continue.' };
 }
@@ -95,7 +98,7 @@ export function Component() {
 		);
 	}
 	if (preview.status !== 'pending') {
-		const t = closed_text(preview.status, inviter);
+		const t = closed_text(preview.status, inviter, preview.newer_invite_pending ? { email: preview.invitee_email, target: target_name(preview) } : undefined);
 		return (
 			<Auth_shell>
 				<h1 className="text-[24px] font-semibold tracking-[-0.02em]">{t.title}</h1>
