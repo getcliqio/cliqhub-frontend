@@ -244,6 +244,11 @@ export const router = createBrowserRouter([
             lazy: lazy_route(() => import('@/pages/org/org_resolver_page')),
           },
           {
+            // Where Slack sends people back after Add to Slack (PLAN-cliqhub-slack-app.md): finishes the install.
+            path: 'slack/callback',
+            lazy: lazy_route(() => import('@/components/graphite/g_slack')),
+          },
+          {
             // One Hug: what a person is asked, its context, the answers, and the form to answer.
             path: 'hugs/:hug_id',
             lazy: lazy_route(() => import('@/pages/hugs/hug_page')),

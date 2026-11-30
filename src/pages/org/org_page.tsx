@@ -1,7 +1,7 @@
 /**
- * Manage › Organization (Graphite) — /orgs/:id?tab=members|notifications|settings|roles|scopes|integrations|a2a
+ * Manage › Organization (Graphite) — /orgs/:id?tab=members|notifications|settings|roles|slack|scopes|integrations|a2a
  * Members (no tab), Scopes and Notifications open on their own (each has its own sidebar entry). A page's parts
- * are vertical tabs on its left: Notifications › Events · Channels; Org settings › General · Roles · Integrations · A2A.
+ * are vertical tabs on its left: Notifications › Events · Channels; Org settings › General · Roles · Slack · Integrations · A2A.
  * For a customer org's owners/admins (members see a read-only view).
  * Read: `POST /v1/org_page/get` (org with member statuses + pending invites + permission catalogue).
  * The header shows a Waiting-for-owner banner (who, when the invite expires) until the owner accepts.
@@ -28,6 +28,7 @@ import { G_BTN, G_INPUT, G_PRIMARY, use_post } from '@/components/graphite/g_age
 import { Scope_slug_field, scope_slug } from '@/components/graphite/g_scope_slug';
 import { Member_status_pill, Org_invite_form, Org_status_pill, use_invite, Waiting_owner_banner } from '@/components/graphite/g_invites';
 import { Org_mesh_panel } from '@/components/graphite/g_mesh';
+import { Slack_panel } from '@/components/graphite/g_slack';
 import { Side_tabs } from '@/components/graphite/g_side_tabs';
 import { Notifications_panel } from '@/components/graphite/g_notifications';
 import { Secret_reveal } from '@/components/graphite/g_secret';
@@ -37,7 +38,7 @@ import { Blocking_error } from '@/pages/realm/realm_inbox_page';
 /** `org_page/get`: `invites` is null when the caller may not see them; `permissions` is null when the catalogue could not be read. */
 interface Org_page_data { org: Org_detail; invites: Invite_row[] | null; permissions: { all: string[]; owner_only: string[] } | null; partial: boolean }
 
-type Tab = 'members' | 'roles' | 'scopes' | 'integrations' | 'a2a' | 'events' | 'channels' | 'settings';
+type Tab = 'members' | 'roles' | 'scopes' | 'integrations' | 'slack' | 'a2a' | 'events' | 'channels' | 'settings';
 const JIRA_ON = import.meta.env.VITE_ENABLE_JIRA_INTEGRATION === 'true';
 const G_DANGER = 'inline-flex items-center whitespace-nowrap rounded-md border border-[var(--g-bad-line)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--g-bad)] hover:bg-[var(--g-bad-soft)] disabled:opacity-40';
 type Msg = { tone: 'ok' | 'bad'; text: string } | null;
@@ -445,7 +446,7 @@ export function Component() {
 	const read = use_bff_read<Org_page_data>('/v1/org_page/get', id ? { org_id: id } : null, { fallback_error: 'Could not load the organization.' });
 	const d = read.data;
 	// Org settings' parts. Members, Scopes and Notifications are their own views (sidebar).
-	const tabs: Array<[Tab, string]> = [['settings', 'General'], ['roles', 'Roles'], ...(JIRA_ON ? [['integrations', 'Integrations'] as [Tab, string]] : []), ['a2a', 'A2A']];
+	const tabs: Array<[Tab, string]> = [['settings', 'General'], ['roles', 'Roles'], ['slack', 'Slack'], ...(JIRA_ON ? [['integrations', 'Integrations'] as [Tab, string]] : []), ['a2a', 'A2A']];
 	// Notifications is Events and Channels; the old ?tab=notifications is Events.
 	const raw_tab = sp.get('tab') === 'notifications' ? 'events' : sp.get('tab');
 	const tab = (raw_tab === 'events' || raw_tab === 'channels' || raw_tab === 'scopes' || tabs.some(([k]) => k === raw_tab) ? raw_tab : 'members') as Tab;
@@ -480,6 +481,7 @@ export function Component() {
 							<Side_tabs label="Org settings" tabs={tabs.map(([k, l]) => ({ id: k, label: l, to: org_href(k), active: tab === k }))}>
 								{tab === 'roles' ? <Roles data={d} can_manage={can_manage} reload={reload} /> : null}
 								{tab === 'integrations' ? <Integrations /> : null}
+								{tab === 'slack' ? <Slack_panel org_id={d.org.id} can_manage={can_manage} /> : null}
 								{tab === 'a2a' ? <Org_mesh_panel org_id={d.org.id} can_edit={can_manage} /> : null}
 								{tab === 'settings' ? <Settings data={d} can_manage={can_manage} reload={reload} /> : null}
 							</Side_tabs>
