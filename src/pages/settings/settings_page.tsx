@@ -303,20 +303,11 @@ type Person_change = Array<{ scope: 'my_runs' | 'all'; event: string; state: 'on
 
 const ROW_CLS = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_44px] items-center gap-3 border-b border-[var(--g-line-2)] px-4 py-2.5 last:border-b-0';
 
-/** A Hug's events, in getHugs' words, each with what it means for you (PLAN-gethugs-partner-notifications.md). */
-const HUG_EVENT_ROWS: Array<{ event: string; line: string }> = [
-	{ event: 'hug.asked', line: 'A Hug asks for your input.' },
-	{ event: 'hug.reminded', line: 'A Hug you haven’t answered yet is still waiting.' },
-	{ event: 'hug.answered', line: 'Someone answered a Hug you were asked.' },
-	{ event: 'hug.closed', line: 'A Hug you were asked was closed, with its outcome.' },
-	{ event: 'hug.expired', line: 'A Hug you were asked expired.' },
-	{ event: 'hug.cancelled', line: 'A Hug you were asked was cancelled.' },
-];
-
 /**
- * The person layer (PLAN-notification-layers D): "Runs I start" — about runs I started, one switch per event — and
- * "What reaches me" — each event that comes to me, with what it comes through; one switch for me everywhere I'm a
- * member; "+ add" brings in an event nobody sends me. My choice wins over the realm and the org, for me.
+ * Settings › Notifications › Events, the person layer (PLAN-notification-layers D): "Runs you start" — about runs I
+ * started, one switch per event — and "Everything else" — each event that comes to me, with what it comes through; one
+ * switch for me everywhere I'm a member; "+ add" brings in an event nobody sends me. My choice wins over the realm and
+ * the org, for me. A Hug's updates aren't here: they always reach the people it asks (PLAN-gethugs-partner-notifications §S).
  */
 function Person_layer({ person, save }: { person: Person; save: (c: Person_change) => Promise<string | null> }) {
 	const [busy, set_busy] = useState(false);
@@ -345,19 +336,18 @@ function Person_layer({ person, save }: { person: Person; save: (c: Person_chang
 	}
 
 	// What reaches me: what comes to me, and what I brought in myself (on for me, though nothing sends it).
-	const reach = new Map(person.reaches_me.map((r) => [r.event, r.via]));
-	const mine_on = person.settings.filter((s) => s.scope === 'all' && s.state === 'on' && !reach.has(s.event)).map((s) => s.event);
-	const mine_off = person.settings.filter((s) => s.scope === 'all' && s.state === 'off' && !reach.has(s.event)).map((s) => s.event);
-	const reach_rows = [...person.reaches_me.map((r) => r.event), ...mine_on, ...mine_off];
-	// A Hug's events have their own section (they come to you because a Hug asks you, not from a channel).
+	// A Hug's updates always reach the people it asks (PLAN-gethugs-partner-notifications.md §S): never listed or switched here.
+	const reach = new Map(person.reaches_me.filter((r) => !r.event.startsWith('hug.')).map((r) => [r.event, r.via]));
+	const mine = (state: 'on' | 'off') => person.settings.filter((s) => s.scope === 'all' && s.state === state && !reach.has(s.event) && !s.event.startsWith('hug.')).map((s) => s.event);
+	const reach_rows = [...reach.keys(), ...mine('on'), ...mine('off')];
 	const addable = (types ?? []).filter((t) => !reach_rows.includes(t) && !t.startsWith('hug.'));
 
 	return (
 		<>
-			<section aria-label="Runs I start" className="flex flex-col gap-2 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] p-5" data-testid="runs-i-start">
+			<section aria-label="Runs you start" className="flex flex-col gap-2 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] p-5" data-testid="runs-i-start">
 				<div>
-					<h2 className="text-[15px] font-semibold">Runs I start</h2>
-					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">About your own runs, wherever they run. CliqHub switched on the ones that mean trouble.</p>
+					<h2 className="text-[15px] font-semibold">Runs you start</h2>
+					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">You started the run, so you hear about it. Trouble is on by default.</p>
 				</div>
 				<div className="overflow-hidden rounded-md border border-[var(--g-line)]">
 					{person.my_runs_events.map((e) => {
@@ -372,28 +362,10 @@ function Person_layer({ person, save }: { person: Person; save: (c: Person_chang
 					})}
 				</div>
 			</section>
-			<section aria-label="Hugs" className="flex flex-col gap-2 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] p-5" data-testid="hug-events">
+			<section aria-label="Everything else" className="flex flex-col gap-2 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] p-5" data-testid="reaches-me">
 				<div>
-					<h2 className="text-[15px] font-semibold">Hugs</h2>
-					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">When a Hug asks you, CliqHub tells you — the way you chose above. Switch one off and it stops for you only.</p>
-				</div>
-				<div className="overflow-hidden rounded-md border border-[var(--g-line)]">
-					{HUG_EVENT_ROWS.map(({ event: e, line }) => {
-						const on = state('all', e) !== 'off';
-						return (
-							<div key={e} className={`${ROW_CLS} ${on ? '' : 'opacity-60'}`} data-testid={`hug-event-${e}`}>
-								<div className="min-w-0"><b className="block text-[13px] font-semibold">{event_label(e)}</b><span className="text-[12px] text-[var(--g-ink-3)]">{line}</span></div>
-								<span />
-								<Switch on={on} label={`${event_label(e)} for me`} disabled={busy} on_change={(next) => void apply([{ scope: 'all', event: e, state: next ? null : 'off' }], `${event_label(e)} is ${next ? 'on' : 'off'} for you.`)} />
-							</div>
-						);
-					})}
-				</div>
-			</section>
-			<section aria-label="What reaches me" className="flex flex-col gap-2 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] p-5" data-testid="reaches-me">
-				<div>
-					<h2 className="text-[15px] font-semibold">What reaches me</h2>
-					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">Everything else that comes to you from your org and realms. Switch one off and it stops for you only. “+ add” brings in an event nobody sends you.</p>
+					<h2 className="text-[15px] font-semibold">Everything else</h2>
+					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">Sent by a rule to a channel you’re in; the tag says which. Turn one off for you only, or add one nobody sends you.</p>
 				</div>
 				<div className="overflow-hidden rounded-md border border-[var(--g-line)]">
 					{reach_rows.length === 0 ? <p className="px-4 py-3 text-[12.5px] text-[var(--g-ink-3)]">Nothing reaches you yet.</p> : null}
@@ -518,6 +490,10 @@ function My_notifications() {
 	const read = use_bff_read<Array<{ id: string; name: string; destinations: Array<Record<string, unknown>>; person?: Person }>>('/v1/notification_channels/get', { mine: true }, { fallback_error: 'Could not load your notification settings.' });
 	const mine = read.data?.[0] ?? null;
 	const [msg, set_msg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+	// Two tabs (PLAN-gethugs-partner-notifications.md §S): where things reach me, and what does — kept in the URL.
+	const [sp, set_sp] = useSearchParams();
+	const view: 'reach' | 'events' = sp.get('view') === 'events' ? 'events' : 'reach';
+	const set_view = (v: 'reach' | 'events') => set_sp((p) => { const n = new URLSearchParams(p); if (v === 'events') n.set('view', 'events'); else n.delete('view'); return n; }, { replace: true });
 	// Everywhere: in-app and your account email — they're you. Everything that leaves CliqHub names its org.
 	const all = (mine?.destinations ?? []).map((d, i) => ({ d, i }));
 	const org_of = (d: Record<string, unknown>) => (typeof d.org_id === 'string' && d.org_id ? d.org_id : null);
@@ -553,12 +529,18 @@ function My_notifications() {
 		const d = r.data as { delivered?: number; errors?: string[] } | null;
 		set_msg(d?.errors?.length ? { tone: 'bad', text: `Sent to ${d.delivered ?? 0}; ${d.errors.join('; ')}` } : { tone: 'ok', text: `Test sent to ${d?.delivered ?? 0} destination${d?.delivered === 1 ? '' : 's'}.` });
 	}
+	const tab_cls = (on: boolean) => `pb-1.5 ${on ? 'font-semibold text-[var(--g-ink)] shadow-[inset_0_-2px_0_var(--g-acc)]' : 'text-[var(--g-ink-3)] hover:text-[var(--g-ink)]'}`;
 	return (
 		<div className="flex flex-col gap-4">
+			<div role="tablist" aria-label="Notifications" className="flex gap-5 border-b border-[var(--g-line)] text-[13px]">
+				<button type="button" role="tab" aria-selected={view === 'reach'} onClick={() => set_view('reach')} className={tab_cls(view === 'reach')}>How to reach me</button>
+				<button type="button" role="tab" aria-selected={view === 'events'} onClick={() => set_view('events')} className={tab_cls(view === 'events')}>Events</button>
+			</div>
+			{view === 'reach' ? (
 			<section aria-label="How to reach me" className="flex flex-col gap-3 rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)] p-5">
 				<div>
 					<h2 className="text-[15px] font-semibold">How to reach me</h2>
-					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">Your personal channel{mine ? <> <span className="g-mono text-[var(--g-ink-2)]">{mine.name}</span></> : null} — one for your whole account, in every org you’re in. Anything meant for you comes here: “All org members”, “All realm members”, reviews, and any channel that names you.</p>
+					<p className="mt-1 text-[12.5px] text-[var(--g-ink-3)]">Your personal channel{mine ? <> <span className="g-mono text-[var(--g-ink-2)]">{mine.name}</span></> : null} — one for your whole account, in every org you’re in. Anything meant for you comes here: “All org members”, “All realm members”, any channel that names you, and every update on a Hug that asks you.</p>
 				</div>
 				{read.status === 'error' && !read.data ? <Banner tone="bad">{read.error}</Banner> : null}
 				{read.status === 'loading' && !read.data ? <div className="h-[120px] animate-pulse rounded-lg bg-[var(--g-soft)]" aria-busy="true" aria-label="Loading" /> : null}
@@ -595,7 +577,13 @@ function My_notifications() {
 				{msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
 				{mine ? <div><button type="button" onClick={() => void test()} className={G_BTN}>Send test</button></div> : null}
 			</section>
-			{mine?.person ? <Person_layer person={mine.person} save={(person_settings) => change({ person_settings })} /> : null}
+			) : (
+				<>
+					{read.status === 'error' && !read.data ? <Banner tone="bad">{read.error}</Banner> : null}
+					{read.status === 'loading' && !read.data ? <div className="h-[120px] animate-pulse rounded-lg bg-[var(--g-soft)]" aria-busy="true" aria-label="Loading" /> : null}
+					{mine?.person ? <Person_layer person={mine.person} save={(person_settings) => change({ person_settings })} /> : null}
+				</>
+			)}
 		</div>
 	);
 }

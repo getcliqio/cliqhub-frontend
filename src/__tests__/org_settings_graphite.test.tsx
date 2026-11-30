@@ -481,32 +481,45 @@ describe('Settings page', () => {
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', add_destinations: [{ type: 'email', address: 'me2@x.com', org_id: ORG_A }] } }));
 	});
 
-	it('Settings › Notifications: Runs I start and What reaches me — one switch each, saved on my own channel; + add brings an event in', async () => {
+	it('Settings › Notifications: two tabs — How to reach me (the default) and Events; the tab is kept in the URL', async () => {
+		route_fetch({
+			'/v1/notification_channels/get': () => ({ ok: true, data: [{ id: 'me', name: 'sapan', destinations: [{ type: 'cliqhub' }], person: { my_runs_events: ['run.failed'], settings: [], reaches_me: [] } }] }),
+		});
+		open_settings('/settings?tab=notifications');
+		expect(await screen.findByTestId('my-destinations')).toBeInTheDocument();
+		expect(screen.getByRole('tab', { name: 'How to reach me' })).toHaveAttribute('aria-selected', 'true');
+		expect(screen.queryByTestId('runs-i-start')).toBeNull();
+		fireEvent.click(screen.getByRole('tab', { name: 'Events' }));
+		expect(await screen.findByTestId('runs-i-start')).toBeInTheDocument();
+		expect(screen.queryByTestId('my-destinations')).toBeNull();
+		expect(screen.getByRole('tab', { name: 'Events' })).toHaveAttribute('aria-selected', 'true');
+	});
+
+	it('Settings › Notifications › Events: Runs you start and Everything else — one switch each; no Hug events anywhere (they always reach the people asked)', async () => {
 		const calls = route_fetch({
 			'/v1/notification_channels/get': () => ({ ok: true, data: [{ id: 'me', name: 'sapan', destinations: [{ type: 'cliqhub' }], person: {
 				my_runs_events: ['run.failed', 'run.completed'],
-				settings: [{ scope: 'my_runs', event: 'run.failed', state: 'on' }, { scope: 'all', event: 'phase.idle', state: 'off' }],
-				reaches_me: [{ event: 'run.failed', via: ['All realm members'] }, { event: 'phase.idle', via: ['oncall names you'] }],
+				settings: [{ scope: 'my_runs', event: 'run.failed', state: 'on' }, { scope: 'all', event: 'phase.idle', state: 'off' }, { scope: 'all', event: 'hug.asked', state: 'off' }],
+				reaches_me: [{ event: 'run.failed', via: ['All realm members'] }, { event: 'phase.idle', via: ['oncall names you'] }, { event: 'hug.closed', via: ['Hug rules'] }],
 			} }] }),
 			'/v1/notification_channels/update': () => ({ ok: true, data: { id: 'me', destinations: [] } }),
-			'/v1/events/types/list': () => ({ ok: true, types: ['run.failed', 'phase.idle', 'run.started'] }),
+			'/v1/events/types/list': () => ({ ok: true, types: ['run.failed', 'phase.idle', 'run.started', 'hug.asked', 'hug.reminded'] }),
 		});
-		open_settings('/settings?tab=notifications');
+		open_settings('/settings?tab=notifications&view=events');
 		const runs = await screen.findByTestId('runs-i-start');
+		expect(within(runs).getByRole('heading', { name: 'Runs you start' })).toBeInTheDocument();
+		expect(within(runs).getByText('You started the run, so you hear about it. Trouble is on by default.')).toBeInTheDocument();
 		expect(within(runs).getByRole('switch', { name: 'Run failed about my runs' })).toHaveAttribute('aria-checked', 'true');
 		fireEvent.click(within(runs).getByRole('switch', { name: 'Run completed about my runs' }));
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', person_settings: [{ scope: 'my_runs', event: 'run.completed', state: 'on' }] } }));
 
-		// Hugs: each on unless switched off; off is mine.
-		const hugs = screen.getByTestId('hug-events');
-		expect(within(hugs).getByRole('switch', { name: 'Hug asked for me' })).toHaveAttribute('aria-checked', 'true');
-		fireEvent.click(within(hugs).getByRole('switch', { name: 'Hug reminder for me' }));
-		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', person_settings: [{ scope: 'all', event: 'hug.reminded', state: 'off' }] } }));
+		expect(screen.queryByTestId('hug-events')).toBeNull();
+		expect(screen.queryByText(/^Hug /)).toBeNull();
 
 		const reach = screen.getByTestId('reaches-me');
+		expect(within(reach).getByRole('heading', { name: 'Everything else' })).toBeInTheDocument();
 		expect(within(reach).getByText('All realm members')).toBeInTheDocument();
 		expect(within(reach).queryByText(/@/)).toBeNull();
-		// Run failed reaches me: switching it off is my choice; Phase idle is off for me: back on = follow the realm again.
 		fireEvent.click(within(reach).getByRole('switch', { name: 'Run failed for me' }));
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', person_settings: [{ scope: 'all', event: 'run.failed', state: 'off' }] } }));
 		expect(within(reach).getByRole('switch', { name: 'Phase idle for me' })).toHaveAttribute('aria-checked', 'false');
@@ -516,6 +529,7 @@ describe('Settings page', () => {
 		const add = within(reach).getByLabelText('Add an event');
 		fireEvent.focus(add);
 		await within(reach).findByRole('option', { name: 'Run started' });
+		expect(within(add).queryByRole('option', { name: /^Hug/ })).toBeNull();
 		fireEvent.change(add, { target: { value: 'run.started' } });
 		fireEvent.click(within(reach).getByRole('button', { name: 'Add' }));
 		await waitFor(() => expect(calls).toContainEqual({ url: '/v1/notification_channels/update', body: { id: 'me', person_settings: [{ scope: 'all', event: 'run.started', state: 'on' }] } }));
