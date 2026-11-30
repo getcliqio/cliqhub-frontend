@@ -1,7 +1,7 @@
 /** The run, phase by phase (PLAN-run-page S1–S5): what each phase does, folding, what opens by itself, how it stopped. */
 import { describe, it, expect } from 'vitest';
 import { phase_purpose } from '@/lib/phase_purpose';
-import { auto_open, fail_reason, fold_phases, rerun_point, route_backs_by, route_backs_of, stop_head } from '@/components/graphite/g_run_story';
+import { auto_open, fail_reason, fold_phases, fold_time, phase_ms, rerun_point, route_backs_by, route_backs_of, stop_head } from '@/components/graphite/g_run_story';
 import type { Run_detail_phase, Run_failure, Run_phase_def, Run_route_back } from '@/lib/realm_inbox';
 
 const def = (over: Partial<Run_phase_def>): Run_phase_def => ({
@@ -85,5 +85,27 @@ describe('a failed phase with no error of its own (seen live, 26 Nov)', () => {
 		expect(rerun_point(phase('build', 'failed'), undefined, sub, own)).toBe('build');
 		// A gate resumes from where it sends work back.
 		expect(rerun_point(phase('check', 'failed'), def({ route_targets: ['build'] }), null, own)).toBe('build');
+	});
+});
+
+describe('phase time on a resumed run (seen live, 30 Nov: "9 phases done · 3h 48m" on a 52-minute run)', () => {
+	const MIN = 60_000;
+	const T0 = 1_796_000_000_000;
+	// Kept from attempt 1: old start, "ended" at the resume half an hour later.
+	const kept = (name: string) => phase(name, 'skipped', { started_at: T0, completed_at: T0 + 31 * MIN });
+
+	it('a kept (skipped) phase has no time of its own', () => {
+		expect(phase_ms(kept('group-items'))).toBeNull();
+		expect(phase_ms(phase('build', 'done', { started_at: T0, completed_at: T0 + 18 * MIN }))).toBe(18 * MIN);
+		expect(phase_ms(phase('later', 'pending', { started_at: null, completed_at: null }))).toBeNull();
+	});
+
+	it('the fold adds only the phases that ran in this attempt', () => {
+		const ran = phase('pick-reviews', 'done', { started_at: T0, completed_at: T0 + 3_000 });
+		expect(fold_time([kept('a'), kept('b'), kept('c'), ran])).toBe('3s');
+	});
+
+	it('a fold of kept phases only says so instead of a time', () => {
+		expect(fold_time([kept('a'), kept('b'), kept('c')])).toBe('kept');
 	});
 });
