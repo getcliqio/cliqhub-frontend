@@ -742,7 +742,7 @@ export function Run_view({ data, org_slug, slug, reload, gates = ALL_ALLOWED, re
 				<Run_in_realm_dialog
 					scope={again_target.scope}
 					slug={again_target.slug}
-					fixed_realm={{ id: data.realm.id, slug: data.realm.slug, name: data.realm.name, org_id: realm_org_id }}
+					realm={{ id: data.realm.id, slug: data.realm.slug, name: data.realm.name, org_id: realm_org_id }}
 					prefill_from={{ inputs: inputs ?? {}, run_name: run.run_name ? `${run.run_name} (rerun)` : null, source_run_id: run.run_id }}
 					on_close={() => { set_run_again(false); void reload(); }}
 				/>

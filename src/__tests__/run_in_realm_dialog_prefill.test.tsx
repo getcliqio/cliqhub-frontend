@@ -45,7 +45,7 @@ function render_dialog(props: Partial<React.ComponentProps<typeof Run_in_realm_d
             <Run_in_realm_dialog
                 scope="acme"
                 slug="feature-dev"
-                fixed_realm={FIXED_REALM}
+                realm={FIXED_REALM}
                 on_close={props.on_close ?? vi.fn()}
                 {...props}
             />
@@ -73,15 +73,16 @@ describe('Run_in_realm_dialog — prefill_from', () => {
         expect(claim_input).toBeTruthy();
     });
 
-    it('shows when to use the team (and when another one) above the inputs', async () => {
+    it('no "Use when" (it’s in the team’s Details); the realm is in the banner, with no realm box or "pick a realm"', async () => {
         auth_fetch.mockResolvedValueOnce({
             json: async () => ({ ok: true, data: { inputs: [{ name: 'item_ids' }], use_when: ['You have failed item IDs'], not_for: ['Finding failed documents — use parser-scout'] } }),
         });
         render_dialog();
-        const purpose = await screen.findByTestId('team-purpose');
-        expect(purpose).toHaveTextContent('Use when');
-        expect(purpose).toHaveTextContent('You have failed item IDs');
-        expect(purpose).toHaveTextContent('Finding failed documents — use parser-scout');
+        expect(await screen.findByTestId('run-in-realm-banner')).toHaveTextContent('Run in realm: Acme Prod');
+        expect(screen.queryByTestId('team-purpose')).toBeNull();
+        expect(screen.queryByText(/You have failed item IDs/)).toBeNull();
+        expect(screen.queryByText(/Pick a realm where this team is installed/)).toBeNull();
+        expect(screen.queryByText(/^Realm:/)).toBeNull();
     });
 
     it('prefills declared inputs with the previous run\'s values', async () => {
@@ -207,7 +208,7 @@ describe('Run_in_realm_dialog — channel inputs (PLAN-notifications-v2 B4.2)', 
                 ? { ok: true, data: { people: { items: [], total: 0 }, channels: { items: [], total: 0 } } }
                 : stub_team_inputs([{ name: 'reviewers', type: 'channel', required: true }])),
         }));
-        render_dialog({ fixed_realm: { ...FIXED_REALM, org_id: 'org-measureone' } });
+        render_dialog({ realm: { ...FIXED_REALM, org_id: 'org-measureone' } });
         fireEvent.focus(await screen.findByPlaceholderText('Search channels…'));
         await waitFor(() => {
             const call = auth_fetch.mock.calls.find((c) => c[0] === '/v1/orgs/get_reviewable_targets');
@@ -276,11 +277,11 @@ describe('Run_in_realm_dialog — required, optional and field kind', () => {
 describe('Run_in_realm_dialog — a page refresh keeps what was typed', () => {
     beforeEach(() => auth_fetch.mockReset());
 
-    it('a rebuilt but identical fixed_realm does not reload the inputs or clear the fields', async () => {
+    it('a rebuilt but identical realm does not reload the inputs or clear the fields', async () => {
         auth_fetch.mockResolvedValue({ json: async () => stub_team_inputs([{ name: 'item_ids' }]) });
         const view = (realm: { id: string; slug: string; name: string }) => (
             <MemoryRouter>
-                <Run_in_realm_dialog scope="acme" slug="feature-dev" fixed_realm={realm} on_close={vi.fn()} />
+                <Run_in_realm_dialog scope="acme" slug="feature-dev" realm={realm} on_close={vi.fn()} />
             </MemoryRouter>
         );
         const { rerender } = render(view({ ...FIXED_REALM }));

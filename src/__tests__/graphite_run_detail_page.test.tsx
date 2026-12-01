@@ -20,9 +20,9 @@ const auth = {
 const stable_fetch = (url: string, init?: RequestInit) => fetch(url, init);
 vi.mock('@/lib/auth_context', () => ({ useAuth: () => auth, useAuthFetch: () => stable_fetch }));
 vi.mock('@/components/run_in_realm_dialog', () => ({
-	Run_in_realm_dialog: (p: { scope: string; slug: string; fixed_realm: { id: string }; prefill_from: { inputs: unknown; run_name: string | null; source_run_id: string } }) => (
+	Run_in_realm_dialog: (p: { scope: string; slug: string; realm: { id: string }; prefill_from: { inputs: unknown; run_name: string | null; source_run_id: string } }) => (
 		<div role="dialog" aria-label="Run again">
-			{p.scope}/{p.slug} in {p.fixed_realm.id} · {JSON.stringify(p.prefill_from)}
+			{p.scope}/{p.slug} in {p.realm.id} · {JSON.stringify(p.prefill_from)}
 		</div>
 	),
 }));

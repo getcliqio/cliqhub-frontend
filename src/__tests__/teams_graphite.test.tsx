@@ -736,6 +736,16 @@ describe('Team page', () => {
 		expect(screen.queryByTestId('team-details')).toBeNull();
 	});
 
+	it('opened from the org’s Teams: the same Details — description, Use when / Not for — as from a realm', async () => {
+		route_fetch((v) => (v === 'overview' ? { team: { ...HEADER, use_when: ['A Jira ticket for a JS change'], not_for: ['Python services'] } } : {}));
+		render_at('/teams/measureone/feature-dev-js?org=measureone');
+		fireEvent.click(await screen.findByTestId('team-details-open'));
+		const details = screen.getByRole('dialog', { name: 'About @measureone/feature-dev-js' });
+		const purpose = within(details).getByTestId('team-purpose');
+		expect(purpose).toHaveTextContent('Use whenA Jira ticket for a JS change');
+		expect(purpose).toHaveTextContent('Not forPython services');
+	});
+
 	it('opened from a realm: its danger zone uninstalls it from that realm (one write), then back to the realm\'s teams', async () => {
 		const calls = route_fetch();
 		render_at('/o/measureone/realms/prod-us/teams/measureone/feature-dev-js?v=1.4.2');

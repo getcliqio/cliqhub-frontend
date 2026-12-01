@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useOrgFetch, useOrg } from '@/lib/org_context';
+import { useOrgFetch } from '@/lib/org_context';
 import { parse_run_inputs_text } from '@/lib/realm_teams_coverage';
 import { ChannelUserPicker } from '@/components/channel_user_picker';
 import { hub_payload } from '@/lib/hub_envelope';
-import { Team_purpose, type Team_purpose_data } from '@/components/graphite/g_team_purpose';
-
-interface Realm_option {
-	id: string;
-	slug: string;
-	name: string;
-}
 
 interface Input_spec {
 	name: string;
@@ -170,23 +163,23 @@ function normalize_inputs(raw: unknown): Input_spec[] {
 }
 
 /**
- * Start a run of a published team on a realm where it is installed.
- * Realm picker is filtered to team-list membership (optional fixed realm).
+ * Start a run of a team in the realm it's installed in. Opened only from inside a realm (the team's Run…, the realm's
+ * Teams, a run's Run again): picking a realm is Install's job, so there's no realm picker here.
  */
 export function Run_in_realm_dialog({
 	scope,
 	slug,
-	fixed_realm: fixed_realm_prop,
+	realm: realm_prop,
 	prefill_from: prefill_prop,
 	on_close,
 }: {
 	scope: string;
 	slug: string;
 	/**
-	 * When set (realm team detail), skip the realm picker. `org_id` is the realm's own org: the
-	 * channel picker searches that org (the org selected in CliqHub may be another one).
+	 * The realm the run starts in. `org_id` is the realm's own org: the channel picker searches that org (the org
+	 * selected in CliqHub may be another one).
 	 */
-	fixed_realm?: { id: string; slug: string; name: string; org_id?: string | null };
+	realm: { id: string; slug: string; name: string; org_id?: string | null };
 	/**
 	 * When set, seed the form with the given inputs — used by
 	 * "Run again" on the run detail page to copy a prior run's
@@ -197,22 +190,15 @@ export function Run_in_realm_dialog({
 	on_close: () => void;
 }) {
 	const auth_fetch = useOrgFetch();
-	const { current_id } = useOrg();
 	// Callers rebuild these objects on every render (and pages re-render on each background
 	// refresh): key them on their values, or the form reloads and loses what was typed.
-	const fixed_realm = useMemo(
-		() => (fixed_realm_prop ? { id: fixed_realm_prop.id, slug: fixed_realm_prop.slug, name: fixed_realm_prop.name, org_id: fixed_realm_prop.org_id ?? null } : undefined),
-		[fixed_realm_prop?.id, fixed_realm_prop?.slug, fixed_realm_prop?.name, fixed_realm_prop?.org_id], // eslint-disable-line react-hooks/exhaustive-deps
+	const realm = useMemo(
+		() => ({ id: realm_prop.id, slug: realm_prop.slug, name: realm_prop.name, org_id: realm_prop.org_id ?? null }),
+		[realm_prop.id, realm_prop.slug, realm_prop.name, realm_prop.org_id], // eslint-disable-line react-hooks/exhaustive-deps
 	);
 	const prefill_key = JSON.stringify(prefill_prop ?? null);
 	const prefill_from = useMemo(() => prefill_prop ?? null, [prefill_key]); // eslint-disable-line react-hooks/exhaustive-deps
-	const [realms, set_realms] = useState<Realm_option[]>([]);
-	const [loading_realms, set_loading_realms] = useState(!fixed_realm);
-	const [selected, set_selected] = useState(fixed_realm?.id ?? '');
-	const [filter, set_filter] = useState('');
 	const [inputs_spec, set_inputs_spec] = useState<Input_spec[]>([]);
-	/** When to use this team (and when another one): shown above the inputs. */
-	const [purpose, set_purpose] = useState<Team_purpose_data>({});
 	const [input_values, set_input_values] = useState<Record<string, string>>({});
 	const [loading_inputs, set_loading_inputs] = useState(true);
 	const [run_name, set_run_name] = useState(prefill_from?.run_name ?? '');
@@ -220,74 +206,10 @@ export function Run_in_realm_dialog({
 	const [extra_inputs_text, set_extra_inputs_text] = useState('');
 	const [submitting, set_submitting] = useState(false);
 	const [error, set_error] = useState<string | null>(null);
-	/** The catalog team (from its detail): runs start, and realms are matched, by this id (PLAN-team-bundle S4.3). */
+	/** The catalog team (from its detail): runs start by this id (PLAN-team-bundle S4.3). */
 	const [team_id, set_team_id] = useState<string | null>(null);
 
 	const team_label = `@${scope}/${slug}`;
-
-	const load_realms = useCallback(async () => {
-		if (fixed_realm) {
-			set_realms([fixed_realm]);
-			set_selected(fixed_realm.id);
-			set_loading_realms(false);
-			return;
-		}
-		if (!team_id) return;
-		set_loading_realms(true);
-		set_error(null);
-		try {
-			const body: Record<string, unknown> = { limit: 100, offset: 0 };
-			if (current_id) body.org_id = current_id;
-			const res = await auth_fetch('/v1/realms/get', {
-				method: 'POST',
-				body: JSON.stringify(body),
-			});
-			const data = await res.json();
-			if (!data.ok) {
-				set_error(api_error_message(data));
-				return;
-			}
-			const all = (data.data?.items ?? data.realms ?? []) as Realm_option[];
-			const checks = await Promise.all(
-				all.map(async (r) => {
-					try {
-						const tl_res = await auth_fetch('/v1/teams/get', {
-							method: 'POST',
-							body: JSON.stringify({ realm_id: r.id }),
-						});
-						const tl = await tl_res.json() as {
-							ok?: boolean;
-							teams?: Array<{ team_id?: string }>;
-							team_list?: Array<{ team_id?: string }>;
-							rows?: Array<{ team_id?: string }>;
-							data?: {
-								teams?: Array<{ team_id?: string }>;
-								rows?: Array<{ team_id?: string }>;
-							};
-						};
-						if (!tl.ok) return null;
-						const roster = tl.data?.teams
-							?? tl.teams
-							?? tl.data?.rows
-							?? tl.rows
-							?? tl.team_list
-							?? [];
-						const hit = roster.some((t) => t.team_id === team_id);
-						return hit ? r : null;
-					} catch {
-						return null;
-					}
-				}),
-			);
-			const installed = checks.filter((r): r is Realm_option => r !== null);
-			set_realms(installed);
-			if (installed[0]) set_selected(installed[0].id);
-		} catch {
-			set_error('Failed to load realms');
-		} finally {
-			set_loading_realms(false);
-		}
-	}, [auth_fetch, current_id, fixed_realm, team_id]);
 
 	const load_inputs = useCallback(async () => {
 		set_loading_inputs(true);
@@ -296,10 +218,9 @@ export function Run_in_realm_dialog({
 				method: 'POST',
 				body: JSON.stringify({ scope, name: slug }),
 			});
-			const data = await res.json() as { ok?: boolean; data?: { id?: string; inputs?: unknown } & Team_purpose_data; inputs?: unknown };
+			const data = await res.json() as { ok?: boolean; data?: { id?: string; inputs?: unknown }; inputs?: unknown };
 			/** The Hub wraps the detail DTO under `data` (BFF) or at the top level. */
 			const raw_inputs = data.data?.inputs ?? data.inputs;
-			if (data.ok && data.data) set_purpose({ use_when: data.data.use_when ?? [], not_for: data.data.not_for ?? [] });
 			set_team_id(data.ok ? data.data?.id ?? null : null);
 			const spec = data.ok ? normalize_inputs(raw_inputs) : [];
 			set_inputs_spec(spec);
@@ -323,18 +244,7 @@ export function Run_in_realm_dialog({
 		}
 	}, [auth_fetch, scope, slug, prefill_from]);
 
-	// Apart: the realms wait for the team's id, and must not load the inputs again when it arrives.
 	useEffect(() => { void load_inputs(); }, [load_inputs]);
-	useEffect(() => { void load_realms(); }, [load_realms]);
-
-	const filtered = filter.trim()
-		? realms.filter((r) => {
-			const q = filter.toLowerCase();
-			return r.slug.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
-		})
-		: realms;
-
-	const selected_realm = realms.find((r) => r.id === selected) ?? fixed_realm ?? null;
 
 	/** An input's value as sent; a checkbox never touched sends what it shows (the team's default, else false). */
 	const value_of = (s: Input_spec) => {
@@ -344,7 +254,6 @@ export function Run_in_realm_dialog({
 	};
 
 	async function submit() {
-		if (!selected_realm) return;
 		set_submitting(true);
 		set_error(null);
 		try {
@@ -387,7 +296,7 @@ export function Run_in_realm_dialog({
 			const res = await auth_fetch('/v1/runs/enqueue', {
 				method: 'POST',
 				body: JSON.stringify({
-					realm_id: selected_realm.id,
+					realm_id: realm.id,
 					payload,
 				}),
 			});
@@ -431,14 +340,11 @@ export function Run_in_realm_dialog({
 			<div className="flex h-full w-full flex-col overflow-hidden bg-white text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-slate-100 sm:h-auto sm:max-h-[calc(100vh-4rem)] sm:w-full sm:max-w-2xl sm:rounded-2xl sm:border sm:border-slate-200 sm:dark:border-slate-700">
 				<header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
 					<div className="min-w-0">
-						<p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-							Run in realm
+						<p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300" data-testid="run-in-realm-banner">
+							Run in realm: <span className="normal-case">{realm.name || realm.slug}</span>
 						</p>
 						<p className="mt-0.5 truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
 							{team_label}
-						</p>
-						<p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-							Pick a realm where this team is installed. An online daemon claims the run.
 						</p>
 						{prefill_from ? (
 							<p
@@ -464,54 +370,6 @@ export function Run_in_realm_dialog({
 
 				<div className="flex-1 overflow-y-auto px-5 py-4">
 						<div className="grid gap-4">
-							<Team_purpose purpose={purpose} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60" />
-							{!fixed_realm ? (
-								<div>
-									<p className="text-[10px] font-semibold uppercase text-slate-400">
-										Realm
-									</p>
-									{loading_realms ? (
-										<p className="mt-1 text-xs text-slate-400">Loading installed realms…</p>
-									) : realms.length === 0 ? (
-										<p className="mt-1 text-sm text-slate-500">
-											Not installed in any of your realms yet.{' '}
-											<span className="font-semibold text-slate-700">
-												Use Install to realm first.
-											</span>
-										</p>
-									) : (
-										<>
-											{realms.length > 5 ? (
-												<input
-													value={filter}
-													onChange={(e) => set_filter(e.target.value)}
-													placeholder="Filter realms…"
-													className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-												/>
-											) : null}
-											<select
-												value={selected}
-												onChange={(e) => set_selected(e.target.value)}
-												className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-											>
-												{filtered.map((r) => (
-													<option key={r.id} value={r.id}>
-														{r.name} ({r.slug})
-													</option>
-												))}
-											</select>
-										</>
-									)}
-								</div>
-							) : (
-								<p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">
-									Realm:{' '}
-									<span className="font-semibold">
-										{fixed_realm.name || fixed_realm.slug}
-									</span>
-								</p>
-							)}
-
 							<div className="grid gap-4 sm:grid-cols-2">
 								<label className="block">
 									<span className="text-[10px] font-semibold uppercase text-slate-400">
@@ -577,8 +435,8 @@ export function Run_in_realm_dialog({
 															}))}
 															placeholder="Search channels…"
 															class_name="mt-1"
-															realm_id={selected_realm?.id}
-															org_id={fixed_realm?.org_id ?? undefined}
+															realm_id={realm.id}
+															org_id={realm.org_id ?? undefined}
 														/>
 													</div>
 												);
@@ -696,10 +554,7 @@ export function Run_in_realm_dialog({
 							type="button"
 							disabled={
 								submitting
-								|| loading_realms
 								|| loading_inputs
-								|| (!fixed_realm && realms.length === 0)
-								|| !selected
 								|| inputs_spec.some((s) => {
 									if (!s.required) return false;
 									const val = value_of(s);
