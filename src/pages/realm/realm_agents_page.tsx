@@ -52,7 +52,7 @@ export function Component() {
 		return true;
 	}), [data, f, q]);
 	// Ready ascending puts agents that still need keys first; agents with nothing to set up sort last.
-	const rows = sort_rows(filtered, sort, { name: (r) => r.name, used: (r) => r.used_count, ready: (r) => (r.setup && r.setup.required_total > 0 ? (r.setup.ready ? 1 : 0) : null) });
+	const rows = sort_rows(filtered, sort, { name: (r) => r.name, used: (r) => r.used_count, ready: (r) => (r.setup ? (r.setup.required_total > 0 && !r.setup.ready ? 0 : 1) : null) });
 	const counts: Record<Filter, number | null> = {
 		used: data?.counts.in_use ?? null,
 		not_ready: data ? data.items.filter((r) => r.setup && r.setup.required_total > 0 && !r.setup.ready && (r.used_count ?? 1) > 0).length : null,

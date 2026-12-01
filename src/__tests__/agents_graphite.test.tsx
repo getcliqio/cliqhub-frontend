@@ -150,7 +150,7 @@ describe('Manage › Agents list', () => {
 		expect(within(jira).getByText('! 2 of 3 keys missing')).toBeInTheDocument();
 		expect(within(jira).getByText('prod-us')).toBeInTheDocument();
 		expect(within(jira).getByText('2 teams')).toBeInTheDocument();
-		expect(within(screen.getByTestId('agent-exec')).getByText('No settings')).toBeInTheDocument();
+		expect(within(screen.getByTestId('agent-exec')).getByText('✓ Ready')).toBeInTheDocument(); // nothing to set up: ready
 		fireEvent.click(screen.getByText('Fix now'));
 		expect(screen.getByTestId('loc')).toHaveTextContent('/agents/cursor-id?org=measureone');
 	});

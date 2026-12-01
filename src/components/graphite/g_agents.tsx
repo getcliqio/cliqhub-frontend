@@ -36,8 +36,8 @@ export const Origin_badge = ({ is_system }: { is_system: boolean }) => is_system
 
 export function Setup_badge({ setup, used }: { setup: { has_settings: boolean; required_total: number; required_configured: number; ready: boolean } | null; used?: number | null }) {
 	if (!setup) return <span className="text-[12px] text-[var(--g-ink-3)]">—</span>;
-	if (!setup.has_settings || setup.required_total === 0) return <span className="rounded-full bg-[var(--g-soft)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--g-ink-3)]">No settings</span>;
-	if (setup.ready) return <span className="rounded-full bg-[var(--g-ok-soft)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--g-ok)]">✓ Ready</span>;
+	// Nothing to set up is ready too.
+	if (!setup.has_settings || setup.required_total === 0 || setup.ready) return <span className="rounded-full bg-[var(--g-ok-soft)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--g-ok)]">✓ Ready</span>;
 	const missing = setup.required_total - setup.required_configured;
 	if (used === 0) return <span className="text-[12px] text-[var(--g-ink-3)]">Not set · unused</span>;
 	return <span className="rounded-full bg-[var(--g-warn-soft)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--g-warn-text)]">! {missing} of {setup.required_total} key{setup.required_total === 1 ? '' : 's'} missing</span>;

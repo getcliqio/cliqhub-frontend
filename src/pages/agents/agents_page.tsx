@@ -53,8 +53,8 @@ export function Component() {
 	const rows = sort_rows((data?.items ?? []).filter((r) => matches(r, f, q, kind)), sort, {
 		name: (r) => r.name,
 		kind: (r) => agent_kind(r.agent_type, r.name).label,
-		// Needs setup first when ascending: not ready (0) < ready (1) < nothing to set up (null → last).
-		setup: (r) => (r.setup && r.setup.required_total > 0 ? (r.setup.ready ? 1 : 0) : null),
+		// Needs setup first when ascending: not ready (0) < ready, or nothing to set up (1) < unknown (null → last).
+		setup: (r) => (r.setup ? (r.setup.required_total > 0 && !r.setup.ready ? 0 : 1) : null),
 		used: (r) => r.used_count,
 	});
 	const kinds = useMemo(() => [...new Map((data?.items ?? []).map((r) => { const k = agent_kind(r.agent_type, r.name); return [k.id, k.label]; })).entries()], [data]);
