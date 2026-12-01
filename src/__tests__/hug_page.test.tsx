@@ -86,7 +86,7 @@ describe('Hug page', () => {
 		window.removeEventListener('cliq:hugs-changed', changed);
 	});
 
-	it('no embed link (refused): says so, with getHugs’ own page; Open in getHugs signs in there with the way back', async () => {
+	it('no embed link (refused): no "can’t be shown" note — it tries again; Open in getHugs signs in there with the way back', async () => {
 		const calls = route_fetch({
 			'/v1/hugs/get_by_id': () => ({ body: { ok: true, data: HUG } }),
 			'/v1/hugs/create_sign_in_link': (b) => (b.embed
@@ -94,11 +94,38 @@ describe('Hug page', () => {
 				: { body: { ok: true, data: { url: 'https://app.gethugs.test/sign-in/statement#y' } } }),
 		});
 		hug_page();
-		await screen.findByTestId('gethugs-unavailable');
+		await waitFor(() => expect(calls.filter((c) => c.url === '/v1/hugs/create_sign_in_link' && c.body.embed).length).toBe(1));
+		expect(screen.getByLabelText('Loading')).toBeInTheDocument();
 		expect(screen.queryByTestId('gethugs-iframe')).toBeNull();
+		expect(screen.queryByText(/can.t be shown/i)).toBeNull();
+		await waitFor(() => expect(calls.filter((c) => c.url === '/v1/hugs/create_sign_in_link' && c.body.embed).length).toBe(2), { timeout: 4000 });
 		fireEvent.click(screen.getByTestId('open-in-gethugs'));
 		await waitFor(() => expect(assign).toHaveBeenCalledWith('https://app.gethugs.test/sign-in/statement#y'));
 		expect(calls.filter((c) => c.url === '/v1/hugs/create_sign_in_link').at(-1)!.body).toEqual({ hug_id: 'h-1', return_url: expect.any(String) });
+	});
+
+	it('getHugs’ session ends in the frame (signed_out): signs in again and reloads the frame — at once after a while, later when it was just signed in', async () => {
+		let n = 0;
+		const calls = route_fetch({
+			'/v1/hugs/get_by_id': () => ({ body: { ok: true, data: HUG } }),
+			'/v1/hugs/create_sign_in_link': () => ({ body: { ok: true, data: { url: `${EMBED}${++n}` } } }),
+		});
+		hug_page();
+		let frame = await screen.findByTestId('gethugs-iframe') as HTMLIFrameElement;
+		expect(frame.getAttribute('src')).toBe(with_theme(`${EMBED}1`, 'dark'));
+		const signed_out = (f: HTMLIFrameElement) =>
+			act(() => { window.dispatchEvent(new MessageEvent('message', { data: { source: 'gethugs', type: 'signed_out' }, origin: 'https://app.gethugs.test', source: f.contentWindow })); });
+		const now = Date.now();
+		vi.spyOn(Date, 'now').mockReturnValue(now + 2 * 3600_000); // two hours later
+		signed_out(frame);
+		await waitFor(() => expect(screen.getByTestId('gethugs-iframe').getAttribute('src')).toBe(with_theme(`${EMBED}2`, 'dark')));
+		expect(calls.filter((c) => c.url === '/v1/hugs/create_sign_in_link').at(-1)!.body).toEqual({ hug_id: 'h-1', embed: true });
+		// Signed out again right away: tried again, but not at once.
+		frame = screen.getByTestId('gethugs-iframe') as HTMLIFrameElement;
+		signed_out(frame);
+		expect(screen.queryByTestId('gethugs-iframe')).toBeNull();
+		expect(n).toBe(2);
+		await waitFor(() => expect(screen.getByTestId('gethugs-iframe').getAttribute('src')).toBe(with_theme(`${EMBED}3`, 'dark')), { timeout: 4000 });
 	});
 
 	it('a Hug that can’t be read: the error, no frame', async () => {
