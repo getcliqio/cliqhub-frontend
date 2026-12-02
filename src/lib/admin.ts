@@ -179,6 +179,16 @@ export interface Org_detail {
 	available_permissions: string[];
 	/** Permissions only the owner role has. */
 	owner_only_permissions: string[];
+	/** The Hug Assistant setting (no key: only whether one is set); null from a server without it. */
+	hug_assistant?: Hug_assistant_setting | null;
+}
+
+/** The org's Hug Assistant setting (PLAN-cliq-hug-assistant.md). */
+export interface Hug_assistant_setting {
+	enabled: boolean;
+	provider: 'anthropic' | 'openai' | 'gemini';
+	model: string;
+	key_set: boolean;
 }
 
 export function initials(name: string): string {
