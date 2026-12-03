@@ -12,7 +12,10 @@ export interface Realm_run_row {
 	origin: string | null;
 	/** The person who started it (absent from an older BFF; null when Core doesn't know). */
 	started_by?: { id: string; username: string | null; display_name: string | null } | null;
+	/** The first attempt's start (Core keeps it across resumes). */
 	started_at: number | null;
+	/** When an ended run was last started again (Core API 10; absent from an older BFF, null when never resumed). */
+	resumed_at?: number | null;
 	completed_at: number | null;
 	updated_at: number | null;
 	error: string | null;

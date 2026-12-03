@@ -1,7 +1,6 @@
 /**
  * Teams as a tree (PLAN-team-bundle S9): the top-level teams as rows, each opening into the sub-teams it calls,
- * nested, with the version used — pinned, or the latest (on a realm: what's installed). A team used by more than
- * one listed team says so; a dynamic map's allowed teams are "may call"; a cycle is shown once. Built by the BFF.
+ * nested, with the version used — pinned, or the latest (on a realm: what's installed). A dynamic map's allowed teams are "may call"; a cycle is shown once. Built by the BFF.
  */
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -58,7 +57,6 @@ function Tree_row({ node, path, depth, folded, toggle, href }: {
 					{depth && !node.pinned && node.version ? <span className="ml-1 font-sans text-[10.5px] text-[var(--g-ink-3)]">latest</span> : null}
 					{node.pinned ? <span className="ml-1 font-sans text-[10.5px] text-[var(--g-ink-3)]">pinned</span> : null}
 				</span>
-				{node.used_by > 1 ? <span className="rounded bg-[var(--g-soft)] px-1.5 py-px text-[10.5px] text-[var(--g-ink-3)]" data-testid="tree-used-by">used by {node.used_by}</span> : null}
 				{node.may_call ? <span className="rounded border border-dashed border-[var(--g-line)] px-1.5 py-px text-[10.5px] text-[var(--g-ink-3)]">may call</span> : null}
 				{node.cycle ? <span className="text-[10.5px] text-[var(--g-warn-text,var(--g-ink-3))]" title="Already on the path above">↻ calls back up</span> : null}
 			</div>
@@ -81,16 +79,5 @@ export function View_switch({ view, on_change }: { view: 'tree' | 'flat'; on_cha
 		<div role="group" aria-label="View" className="flex w-fit gap-0.5 self-end rounded-lg bg-[var(--g-soft)] p-0.5">
 			{btn('flat', 'Flat')}{btn('tree', 'Tree')}
 		</div>
-	);
-}
-
-/** The flat view's Uses · Used by: the teams a team calls, and the listed teams calling it (S9). */
-export function Uses_cell({ uses, used_by }: { uses?: string[]; used_by?: string[] }) {
-	if (!uses?.length && !used_by?.length) return <span className="text-[12px] text-[var(--g-ink-3)]">—</span>;
-	return (
-		<span className="flex flex-col gap-0.5 text-[11.5px]" data-testid="uses-cell">
-			{uses?.length ? <span><span className="text-[var(--g-ink-3)]">uses </span><span className="g-mono">{uses.join(', ')}</span></span> : null}
-			{used_by?.length ? <span><span className="text-[var(--g-ink-3)]">used by </span><span className="g-mono">{used_by.join(', ')}</span></span> : null}
-		</span>
 	);
 }

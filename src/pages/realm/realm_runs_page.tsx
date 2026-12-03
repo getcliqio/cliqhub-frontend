@@ -202,7 +202,9 @@ export function Component() {
 													</td>
 													<td className="whitespace-nowrap px-4 py-2.5 text-[var(--g-ink-2)]" title={r.started_at ? new Date(r.started_at).toLocaleString() : undefined}>
 														{relative_time(r.started_at)}
-														{r.state === 'running' || r.state === 'awaiting_input' ? null : <span className="g-mono block text-[11px] text-[var(--g-ink-3)]">took {duration(r.started_at, r.completed_at ?? r.updated_at)}</span>}
+														{/* A resumed run: when it last started again, and how long that try took (not the gap before it). */}
+														{r.resumed_at ? <span className="block text-[11px] text-[var(--g-ink-3)]" data-testid="cell-resumed" title={new Date(r.resumed_at).toLocaleString()}>resumed {relative_time(r.resumed_at)}</span> : null}
+														{r.state === 'running' || r.state === 'awaiting_input' ? null : <span className="g-mono block text-[11px] text-[var(--g-ink-3)]">{r.resumed_at ? 'last try took' : 'took'} {duration(r.resumed_at ?? r.started_at, r.completed_at ?? r.updated_at)}</span>}
 													</td>
 													<td className="max-w-[180px] truncate px-4 py-2.5 text-[12px] text-[var(--g-ink-2)]" title={r.daemon_id ?? undefined} data-testid="cell-daemon">{r.daemon_name ?? (r.daemon_id ? <span className="g-mono text-[var(--g-ink-3)]">{r.daemon_id.slice(0, 8)}</span> : '—')}</td>
 												</tr>

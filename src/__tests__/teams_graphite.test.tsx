@@ -206,14 +206,16 @@ describe('team page helpers', () => {
 describe('Build › Teams list', () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	it('All tab by default: one read; rows show phases and latest, no status, installs or Open', async () => {
+	it('All tab by default: one read; rows show latest, no phase icons, status, installs or Open', async () => {
 		const calls = route_fetch();
 		render_at('/teams');
 		const row = await screen.findByTestId('team-measureone/feature-dev-js');
 		const reads = calls.filter((c) => c.url === '/v1/team_list/get');
 		expect(reads).toHaveLength(1);
 		expect(reads[0]!.body).toMatchObject({ status: 'all', limit: 25, offset: 0, scope: 'measureone' });
-		expect(within(row).getByLabelText(/3 phases/)).toBeInTheDocument();
+		// No phase icons and no Uses · Used by column.
+		expect(within(row).queryByLabelText(/phases/)).toBeNull();
+		expect(screen.queryByRole('columnheader', { name: /Phases|Used by/ })).toBeNull();
 		expect(within(row).getByText('1.4.2')).toBeInTheDocument();
 		expect(within(row).queryByText('Published')).toBeNull();
 		expect(within(row).queryByText(/staging/)).toBeNull();
@@ -222,7 +224,7 @@ describe('Build › Teams list', () => {
 		// Three tabs, with counts; no filters.
 		expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All2', 'Published1', 'Drafts1']);
 		expect(screen.getByRole('tab', { name: /All/ })).toHaveAttribute('aria-selected', 'true');
-		expect(screen.queryByLabelText('Search teams')).toBeNull();
+		expect(screen.getByLabelText('Search teams')).toBeInTheDocument();
 		// The primary action is on the page, not in the top bar; no Marketplace.
 		expect(within(screen.getByRole('main')).getByRole('link', { name: 'New team' })).toHaveAttribute('href', '/builder');
 		expect(screen.queryByRole('link', { name: /Marketplace/ })).toBeNull();
@@ -239,6 +241,15 @@ describe('Build › Teams list', () => {
 		fireEvent.click(screen.getByRole('tab', { name: /Drafts/ }));
 		await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ status: 'draft' }));
 		expect(screen.getByRole('tab', { name: /Drafts/ })).toHaveAttribute('aria-selected', 'true');
+	});
+
+	it('search goes to the BFF (name or description, over the whole list) and is kept in the URL', async () => {
+		const calls = route_fetch();
+		render_at('/teams?org=measureone');
+		await screen.findByTestId('team-measureone/feature-dev-js');
+		fireEvent.change(screen.getByLabelText('Search teams'), { target: { value: 'feat' } });
+		await waitFor(() => expect(calls.filter((c) => c.url === '/v1/team_list/get').at(-1)!.body).toMatchObject({ q: 'feat', offset: 0 }));
+		expect(screen.getByTestId('loc')).toHaveTextContent('q=feat');
 	});
 
 	it('install from the list: realms of the current org only, one request with realm_ids', async () => {
@@ -268,7 +279,7 @@ describe('Build › Teams list', () => {
 		expect(await screen.findByText(/Check its Hug channels — sandbox: devops doesn’t exist in this realm \(review\)/)).toBeInTheDocument();
 	});
 
-	it('flat by default with Uses · Used by; Tree shows top-level teams, sub-teams nested with versions and markers (S9)', async () => {
+	it('flat by default, a parent team opens its sub-team tree in a popover; Tree shows top-level teams, sub-teams nested with versions and markers (S9)', async () => {
 		const calls = route_fetch();
 		const base = list_data();
 		const node = (label: string, version: string | null, over: Record<string, unknown> = {}, children: unknown[] = []) => ({ label, team_id: label, version, pinned: false, may_call: false, used_by: 0, cycle: false, children, ...over });
@@ -283,8 +294,18 @@ describe('Build › Teams list', () => {
 			: routed(url, init)));
 		render_at('/teams?org=measureone');
 		const row = await screen.findByTestId('team-measureone/feature-dev-js');
-		expect(within(row).getByTestId('uses-cell')).toHaveTextContent('uses @measureone/leaf');
+		expect(within(row).queryByTestId('uses-cell')).toBeNull();
 		expect(screen.queryByTestId('tree-@measureone/feature-dev-js')).toBeNull();
+		// The parent team's sub-teams: a button in its cell opens the tree, without opening the team.
+		const sub = within(row).getByTestId('sub-teams-button');
+		expect(sub).toHaveTextContent('2 sub-teams');
+		fireEvent.click(sub);
+		const pop = screen.getByRole('dialog', { name: 'Sub-teams of @measureone/feature-dev-js' });
+		expect(within(pop).getByTestId('tree-@measureone/leaf')).toBeInTheDocument();
+		expect(within(pop).getByText('may call')).toBeInTheDocument();
+		expect(screen.getByTestId('loc')).not.toHaveTextContent('/teams/measureone/feature-dev-js');
+		fireEvent.keyDown(document, { key: 'Escape' });
+		expect(screen.queryByRole('dialog', { name: /Sub-teams of/ })).toBeNull();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Tree' }));
 		expect(await screen.findByTestId('loc')).toHaveTextContent('view=tree');
@@ -292,7 +313,7 @@ describe('Build › Teams list', () => {
 		expect(within(top).getByRole('link', { name: 'feature-dev-js' })).toHaveAttribute('href', '/teams/measureone/feature-dev-js?org=measureone');
 		const leaf = within(top).getByTestId('tree-@measureone/feature-dev-js>@measureone/leaf#0');
 		expect(within(leaf).getByTestId('tree-version')).toHaveTextContent('1.0.0pinned');
-		expect(within(leaf).getByTestId('tree-used-by')).toHaveTextContent('used by 2');
+		expect(within(leaf).queryByTestId('tree-used-by')).toBeNull();
 		expect(within(top).getByText('may call')).toBeInTheDocument();
 		// Folding a level hides it.
 		fireEvent.click(within(top).getByRole('button', { name: 'Fold @measureone/feature-dev-js' }));
