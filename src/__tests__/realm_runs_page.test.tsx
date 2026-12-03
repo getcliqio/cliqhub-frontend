@@ -122,6 +122,24 @@ describe('Realm runs page', () => {
 		expect(screen.getByTestId('run-sub-1')).toBeInTheDocument();
 	});
 
+	it('a resumed run: started (first try), resumed, and how long the last try took — not the gap before it', async () => {
+		const base = runs().items[1];
+		const H = 3_600_000;
+		route_fetch(() => ({ body: { ok: true, data: runs({ items: [
+			{ ...base, run_id: 'res-1', state: 'completed', started_at: now - 41 * H, resumed_at: now - 18 * H, completed_at: now - 18 * H + 60_000, updated_at: now - 18 * H + 60_000, error: null },
+			{ ...base, run_id: 'once-1', state: 'completed', started_at: now - 3 * H, resumed_at: null, completed_at: now - 2 * H, updated_at: now - 2 * H, error: null },
+		], total: 2 }) } }));
+		render_page();
+		const res = await screen.findByTestId('run-res-1');
+		expect(within(res).getByTestId('cell-resumed')).toHaveTextContent('resumed 18h ago');
+		expect(res).toHaveTextContent('41h ago');
+		expect(res).toHaveTextContent('last try took 1m');
+		const once = screen.getByTestId('run-once-1');
+		expect(within(once).queryByTestId('cell-resumed')).toBeNull();
+		expect(once).toHaveTextContent('took 1h');
+		expect(once).not.toHaveTextContent('last try');
+	});
+
 	it('state chip, range, search and paging go to the BFF and the URL', async () => {
 		const calls = route_fetch();
 		render_page();

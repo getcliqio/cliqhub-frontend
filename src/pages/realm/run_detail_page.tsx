@@ -183,6 +183,31 @@ function attempt_outcome(a: Run_attempt): string {
  * 20h ago → Resumed from design · 19h ago → Attempt 2 · completed".
  * Nothing for a run with a single attempt.
  */
+/**
+ * When a run started and how long it has run. Core keeps the run's `started_at` from its first attempt, so a
+ * resumed run would read "started 2 days ago · took 22h" when it was resumed this morning and ran for an hour
+ * in all. With more than one attempt: the latest attempt's start (`resumed_at`) and the time the attempts ran,
+ * summed (the gaps between a failure and its resume left out). Falls back to started → completed (or now).
+ */
+export function run_timing(
+	run: { started_at?: number | null; completed_at?: number | null },
+	attempts: Run_attempt[] | null | undefined,
+	live: boolean,
+	now: number = Date.now(),
+): { resumed_at: number | null; active_ms: number | null } {
+	const whole = run.started_at ? (run.completed_at ?? now) - run.started_at : null;
+	if (!attempts || attempts.length < 2) return { resumed_at: null, active_ms: whole };
+	const last = attempts[attempts.length - 1]!;
+	const resumed_at = last.started_at && run.started_at && last.started_at > run.started_at ? last.started_at : null;
+	let sum = 0;
+	for (const [i, a] of attempts.entries()) {
+		const end = a.ended_at ?? (i === attempts.length - 1 ? (live ? now : run.completed_at) : null);
+		if (!a.started_at || !end || end < a.started_at) return { resumed_at, active_ms: whole };
+		sum += end - a.started_at;
+	}
+	return { resumed_at, active_ms: sum };
+}
+
 export function Attempts_strip({ attempts, source }: { attempts: Run_attempt[] | null | undefined; source?: 'events' | 'phases' | null }) {
 	if (!attempts || attempts.length < 2) return null;
 	return (
@@ -555,6 +580,8 @@ export function Run_view({ data, org_slug, slug, reload, gates = ALL_ALLOWED, re
 		tree: { open: tree_open_now, toggle: toggle_tree, selected: step ? { run_id: step.run.run_id, phase: step.phase.name } : null, on_select: set_step, run_href: run_link },
 	};
 
+	const timing = run_timing(run, data.attempts, live);
+
 	const wait_title = (what: string) => (pending?.last_error
 		? `Waiting on daemon — ${pending.attempts}/${pending.max_attempts} attempts. Last error: ${pending.last_error}`
 		: `Waiting on the daemon to acknowledge the ${what}.`);
@@ -588,7 +615,7 @@ export function Run_view({ data, org_slug, slug, reload, gates = ALL_ALLOWED, re
 					</div>
 					{/* Everything about the run, once: team and version, when, how long, what it cost. */}
 					<p className="mt-1 flex flex-wrap items-center gap-x-1 text-[12.5px] text-[var(--g-ink-3)]" data-testid="run-meta">
-						<span>{[run.team_label || run.team_id, run.team_version ? `v${run.team_version}` : null, run.current_phase && live ? `in ${run.current_phase}` : null, run.started_at ? `started ${relative_time(run.started_at)}${person_name(run.started_by) ? ` by ${person_name(run.started_by)}` : ''}` : null, run.started_at ? `${live ? 'running for' : 'took'} ${format_duration((run.completed_at ?? Date.now()) - run.started_at)}` : null, telemetry?.totals.cost_usd != null ? fmt_usd(telemetry.totals.cost_usd) : null, telemetry?.totals.tokens_in ? `${fmt_count(telemetry.totals.tokens_in)} in · ${fmt_count(telemetry.totals.tokens_out)} out` : null].filter(Boolean).join(' · ')}</span>
+						<span>{[run.team_label || run.team_id, run.team_version ? `v${run.team_version}` : null, run.current_phase && live ? `in ${run.current_phase}` : null, run.started_at ? `started ${relative_time(run.started_at)}${person_name(run.started_by) ? ` by ${person_name(run.started_by)}` : ''}` : null, timing.resumed_at ? `resumed ${relative_time(timing.resumed_at)}` : null, timing.active_ms != null ? `${live ? 'running for' : 'took'} ${format_duration(timing.active_ms)}` : null, telemetry?.totals.cost_usd != null ? fmt_usd(telemetry.totals.cost_usd) : null, telemetry?.totals.tokens_in ? `${fmt_count(telemetry.totals.tokens_in)} in · ${fmt_count(telemetry.totals.tokens_out)} out` : null].filter(Boolean).join(' · ')}</span>
 						{workflow_href(run) ? <Link to={workflow_href(run)!} className="ml-1 text-[var(--g-acc)] hover:underline" data-testid="run-workflow-link">View workflow ↗</Link> : null}
 					</p>
 				</div>

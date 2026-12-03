@@ -168,6 +168,24 @@ describe('Realm teams page', () => {
 		expect(screen.getByTestId('team-@measureone/recon')).not.toHaveTextContent(/used by/i);
 	});
 
+	it('a parent team opens its installed sub-team tree in a popover; the row does not open', async () => {
+		route_fetch();
+		const fetch_mock = vi.mocked(globalThis.fetch);
+		const routed = fetch_mock.getMockImplementation()!;
+		fetch_mock.mockImplementation(async (url, init) => String(url) === '/v1/realm_teams/get'
+			? new Response(JSON.stringify({ ok: true, data: { ...teams(), tree: [{ label: '@cliq/feature-dev-js', team_id: 't-fdj', version: '2.4.1', pinned: false, may_call: false, used_by: 0, cycle: false, children: [
+				{ label: '@measureone/recon', team_id: 't-r', version: '1.0.0', pinned: true, may_call: false, used_by: 1, cycle: false, phase: 'reconcile', children: [] },
+			] }] } }))
+			: routed(url, init));
+		render_page();
+		const row = await screen.findByTestId('team-@cliq/feature-dev-js');
+		expect(within(screen.getByTestId('team-@measureone/recon')).queryByTestId('sub-teams-button')).toBeNull();
+		fireEvent.click(within(row).getByTestId('sub-teams-button'));
+		const pop = screen.getByRole('dialog', { name: 'Sub-teams of @cliq/feature-dev-js' });
+		expect(within(pop).getByRole('link', { name: 'recon' })).toHaveAttribute('href', '/o/measureone/realms/prod-us/teams/measureone/recon');
+		expect(within(pop).getByTestId('tree-version')).toHaveTextContent('1.0.0pinned');
+	});
+
 	it('search goes to the BFF', async () => {
 		const calls = route_fetch();
 		render_page();

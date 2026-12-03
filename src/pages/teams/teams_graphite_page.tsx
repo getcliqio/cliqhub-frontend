@@ -13,14 +13,14 @@ import { useAuthFetch } from '@/lib/auth_context';
 import { use_overview } from '@/lib/overview';
 import { api_message, use_bff_read } from '@/lib/use_bff_read';
 import { use_view_scope } from '@/lib/view_scope';
-import { phase_kind, team_href, type Team_list_data, type Team_list_row } from '@/lib/team_page';
+import { team_href, type Team_list_data, type Team_list_row } from '@/lib/team_page';
 import { Graphite_shell } from '@/components/graphite/graphite_shell';
-import { Sort_th, use_table_sort } from '@/components/graphite/g_sort';
+import { use_table_sort } from '@/components/graphite/g_sort';
 import { ROW_ACTION_CLS } from '@/components/graphite/g_kinds';
 import { Blocking_error } from '@/pages/realm/realm_inbox_page';
 import { avatar_outline } from '@/lib/admin';
-import { ROW_OPENS, use_row_open } from '@/components/graphite/g_row';
-import { Team_tree, Uses_cell, View_switch } from '@/components/graphite/g_team_tree';
+import { Team_tree, View_switch } from '@/components/graphite/g_team_tree';
+import { find_tree_node, Sub_teams_button, Team_cell, Teams_search, Teams_table } from '@/components/graphite/g_teams_table';
 
 export const TEAM_LIST_PAGE_SIZE = 25;
 
@@ -47,21 +47,6 @@ export function Status_badge({ status }: { status: 'draft' | 'published' }) {
 	return status === 'draft'
 		? <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--g-warn-soft)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--g-warn-text)]"><i aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />Draft</span>
 		: <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--g-ok-soft)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--g-ok)]"><i aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />Published</span>;
-}
-
-/** One outlined square per phase, in order; hover names the phase and its type. */
-function Phase_squares({ types, names }: { types: string[] | null; names?: string[] | null }) {
-	if (!types) return <span className="text-[var(--g-ink-3)]">—</span>;
-	if (!types.length) return <span className="text-[11.5px] text-[var(--g-ink-3)]">no phases</span>;
-	const label = (t: string, i: number) => `${names?.[i] ? `${names[i]} · ` : ''}${phase_kind(t).label}`;
-	return (
-		<span className="inline-flex items-center gap-[3px]" aria-label={`${types.length} phases: ${types.map(label).join(', ')}`}>
-			{types.slice(0, 14).map((t, i) => (
-				<i key={i} title={label(t, i)} className="block h-2.5 w-2.5 rounded-[2px] border-[1.5px]" style={{ borderColor: phase_kind(t).color }} />
-			))}
-			{types.length > 14 ? <span className="text-[11px] text-[var(--g-ink-3)]" title={types.slice(14).map((t, k) => label(t, k + 14)).join(', ')}>+{types.length - 14}</span> : null}
-		</span>
-	);
 }
 
 /** A realm the BFF says will not, or did not, get the team. */
@@ -171,13 +156,14 @@ export function Install_popover({
 }
 
 export function Component() {
-	const row = use_row_open();
 	const overview = use_overview();
 	const scope = use_view_scope(overview.data);
 	const [search, set_search] = useSearchParams();
+	/** Search (name or description), done by the BFF over the whole list. */
+	const q = search.get('q') ?? '';
 	const status: Status = search.get('status') === 'draft' ? 'draft' : search.get('status') === 'published' ? 'published' : 'all';
 	const page = Math.max(0, Number(search.get('page') ?? 0) || 0);
-	/** The flat list with Uses / Used by (the default), or the tree (S9, `?view=tree`). */
+	/** The flat list (the default), or the tree (S9, `?view=tree`). */
 	const view: 'tree' | 'flat' = search.get('view') === 'tree' ? 'tree' : 'flat';
 	const [open_install, set_open_install] = useState<string | null>(null);
 	const [msg, set_msg] = useState<string | null>(null);
@@ -215,14 +201,12 @@ export function Component() {
 	// The BFF sorts the whole list before paging it (team_list/get sort_by).
 	const sort = use_table_sort({ keys: ['name'] });
 	const body = overview.data || overview.status === 'error'
-		? (view_org ? { status, limit: TEAM_LIST_PAGE_SIZE, offset: page * TEAM_LIST_PAGE_SIZE, ...sort.body, org_id: view_org.id, scope: view_org.slug } : null)
+		? (view_org ? { status, limit: TEAM_LIST_PAGE_SIZE, offset: page * TEAM_LIST_PAGE_SIZE, ...sort.body, org_id: view_org.id, scope: view_org.slug, ...(q ? { q } : {}) } : null)
 		: null;
 	const read = use_bff_read<Team_list_data>('/v1/team_list/get', body, { refresh_ms: 60_000, fallback_error: 'Could not load teams.' });
 	const data = read.data;
 	const cols = sort.with_sortable(data?.sortable);
 	const realms = useMemo(() => (overview.data?.orgs ?? []).filter((o) => !view_org || o.id === view_org.id).flatMap((o) => o.realms.map((r) => ({ id: r.id, slug: r.slug, name: r.name, org_slug: r.org_slug }))), [overview.data, view_org]);
-	const from = data && data.total ? data.offset + 1 : 0;
-	const to = data ? Math.min(data.offset + data.limit, data.total) : 0;
 	const org_q = view_org ? `?org=${encodeURIComponent(view_org.slug)}` : '';
 	const href = (t: Team_list_row) => `${team_href(t.scope, t.name)}${org_q}`;
 	/** A tree node's page: `@scope/slug` → the team page. */
@@ -250,80 +234,71 @@ export function Component() {
 								</button>
 							))}
 						</div>
-						<View_switch view={view} on_change={(v) => set_param('view', v === 'flat' ? null : v, true)} />
+						<div className="flex flex-wrap items-center gap-2">
+							<Teams_search q={q} on_search={(v) => set_param('q', v)} />
+							<span className="ml-auto flex"><View_switch view={view} on_change={(v) => set_param('view', v === 'flat' ? null : v, true)} /></span>
+						</div>
 						{msg ? <p role="status" className="text-[12.5px] text-[var(--g-ok)]">{msg}</p> : null}
 						{err ? <p role="alert" className="text-[12.5px] text-[var(--g-bad)]">{err}</p> : null}
-						<div className="rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)]">
-							{read.status === 'loading' ? <div className="h-[360px] animate-pulse" aria-busy="true" aria-label="Loading teams" /> : null}
-							{show_tree && data ? <Team_tree nodes={data.tree!} href={tree_href} empty={status === 'draft' ? 'No drafts.' : 'No teams yet.'} /> : null}
-							{!show_tree && data && data.items.length === 0 ? (
-								<div className="px-4 py-12 text-center text-[13px] text-[var(--g-ink-3)]">
-									{status === 'draft' ? 'No drafts.' : <>No {status === 'published' ? 'published ' : ''}teams yet. <Link to="/builder" className="text-[var(--g-acc)] hover:underline">Build one</Link>.</>}
-								</div>
-							) : null}
-							{!show_tree && data && data.items.length ? (
-								<table className="w-full text-left text-[12.5px]">
-									<thead>
-										<tr className="border-b border-[var(--g-line)] text-[10.5px] uppercase tracking-[0.07em] text-[var(--g-ink-3)]">
-											<Sort_th sort={cols} k="name" className="px-4 py-2.5 font-semibold">Team</Sort_th>
-											<th className="px-4 py-2.5 font-semibold">Phases</th>
-											<th className="px-4 py-2.5 font-semibold">Latest</th>
-											<th className="px-4 py-2.5 font-semibold">Uses · Used by</th>
-											<th className="w-[120px] px-4 py-2.5" />
-										</tr>
-									</thead>
-									<tbody>
-										{data.items.map((t) => {
+						{show_tree ? (
+							<div className="rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)]">
+								{read.status === 'loading' ? <div className="h-[360px] animate-pulse" aria-busy="true" aria-label="Loading teams" /> : null}
+								{data ? <Team_tree nodes={data.tree!} href={tree_href} empty={q ? 'No teams match this search.' : status === 'draft' ? 'No drafts.' : 'No teams yet.'} /> : null}
+							</div>
+						) : (
+							<Teams_table<Team_list_row>
+								rows={data?.items ?? null}
+								row_key={(t) => `${t.scope}/${t.name}`}
+								row_href={href}
+								row_testid={(t) => `team-${t.scope}/${t.name}`}
+								sort={{ cols, team_key: 'name' }}
+								loading={read.status === 'loading'}
+								empty={q ? 'No teams match this search.' : status === 'draft' ? 'No drafts.' : <>No {status === 'published' ? 'published ' : ''}teams yet. <Link to="/builder" className="text-[var(--g-acc)] hover:underline">Build one</Link>.</>}
+								page={data ? { total: data.total, offset: data.offset, limit: data.limit, on_page: (n) => set_param('page', n ? String(n) : null, true) } : undefined}
+								team={(t) => (
+									<Team_cell
+										avatar={<Team_avatar name={t.name} />}
+										name={t.name}
+										href={href(t)}
+										after={t.scope ? <span className="g-mono text-[11px] text-[var(--g-ink-3)]">@{t.scope}</span> : null}
+										badges={t.scope ? <Sub_teams_button node={find_tree_node(data?.tree, `@${t.scope}/${t.name}`)} href={tree_href} /> : null}
+										description={t.description || '—'}
+									/>
+								)}
+								cols={[
+									{
+										id: 'latest', head: 'Latest',
+										cell: (t) => <span className={t.latest_version ? 'g-mono' : 'text-[var(--g-ink-3)]'}>{t.latest_version ?? 'never published'}{t.visibility === 'private' || t.visibility === 'public' ? <span className="ml-1.5 rounded bg-[var(--g-soft)] px-1.5 py-px font-sans text-[11px] text-[var(--g-ink-3)]" data-testid="list-visibility">{t.visibility === 'public' ? 'Public' : 'Private'}</span> : null}</span>,
+									},
+									{
+										id: 'actions', head: null, th_class: 'w-[120px]', td_class: 'text-right',
+										cell: (t) => {
 											const key = `${t.scope}/${t.name}`;
 											return (
-												<tr key={key} {...row({ to: href(t) })} className={`border-b border-[var(--g-line-2)] last:border-b-0 ${ROW_OPENS}`} data-testid={`team-${key}`}>
-													<td className="max-w-[380px] px-4 py-2.5">
-														<div className="flex items-center gap-3">
-															<Team_avatar name={t.name} />
-															<div className="min-w-0">
-																<Link to={href(t)} onClick={(e) => e.stopPropagation()} className="text-[13.5px] font-semibold text-[var(--g-ink)] hover:underline">{t.name}</Link>
-																{t.scope ? <span className="g-mono ml-1.5 text-[11px] text-[var(--g-ink-3)]">@{t.scope}</span> : null}
-																<span className="block truncate text-[12px] text-[var(--g-ink-3)]">{t.description || '—'}</span>
-															</div>
-														</div>
-													</td>
-													<td className="px-4 py-2.5"><Phase_squares types={t.phase_kinds ?? t.phase_types} names={t.phase_names} /></td>
-													<td className={`px-4 py-2.5 ${t.latest_version ? 'g-mono' : 'text-[var(--g-ink-3)]'}`}>{t.latest_version ?? 'never published'}{t.visibility === 'private' || t.visibility === 'public' ? <span className="ml-1.5 rounded bg-[var(--g-soft)] px-1.5 py-px font-sans text-[11px] text-[var(--g-ink-3)]" data-testid="list-visibility">{t.visibility === 'public' ? 'Public' : 'Private'}</span> : null}</td>
-													<td className="px-4 py-2.5"><Uses_cell uses={t.uses} used_by={t.used_by} /></td>
-													<td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-														<span className="relative inline-flex items-center gap-1.5">
-															{t.status === 'published' && t.id ? (
-																<button type="button" aria-expanded={open_install === key} onClick={() => set_open_install(open_install === key ? null : key)} className={ROW_ACTION_CLS}>Install ▾</button>
-															) : null}
-															{t.list_kind === 'added' ? (
-																<button type="button" disabled={removing === `@${t.scope}/${t.name}`} onClick={() => void remove_from_list(t)} className={ROW_ACTION_CLS}>Remove</button>
-															) : null}
-															{open_install === key && t.id ? (
-																<Install_popover
-																	label={`@${t.scope}/${t.name}`}
-																	team_id={t.id}
-																	realms={realms}
-																	installed={new Set(t.installs.map((i) => i.realm_id))}
-																	on_close={() => set_open_install(null)}
-																	on_done={(m) => { set_open_install(null); set_msg(m); void read.reload(); }}
-																/>
-															) : null}
-														</span>
-													</td>
-												</tr>
+												<span className="relative inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+													{t.status === 'published' && t.id ? (
+														<button type="button" aria-expanded={open_install === key} onClick={() => set_open_install(open_install === key ? null : key)} className={ROW_ACTION_CLS}>Install ▾</button>
+													) : null}
+													{t.list_kind === 'added' ? (
+														<button type="button" disabled={removing === `@${t.scope}/${t.name}`} onClick={() => void remove_from_list(t)} className={ROW_ACTION_CLS}>Remove</button>
+													) : null}
+													{open_install === key && t.id ? (
+														<Install_popover
+															label={`@${t.scope}/${t.name}`}
+															team_id={t.id}
+															realms={realms}
+															installed={new Set(t.installs.map((i) => i.realm_id))}
+															on_close={() => set_open_install(null)}
+															on_done={(m) => { set_open_install(null); set_msg(m); void read.reload(); }}
+														/>
+													) : null}
+												</span>
 											);
-										})}
-									</tbody>
-								</table>
-							) : null}
-							{!show_tree && data && data.total > data.limit ? (
-								<div className="flex items-center justify-end gap-2 border-t border-[var(--g-line)] px-4 py-2.5 text-[12px] text-[var(--g-ink-3)]">
-									<span>{from}–{to} of {data.total}</span>
-									<button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => set_param('page', page - 1 ? String(page - 1) : null, true)} className="grid h-7 w-7 place-items-center rounded-md border border-[var(--g-line)] disabled:opacity-40">‹</button>
-									<button type="button" aria-label="Next page" disabled={to >= data.total} onClick={() => set_param('page', String(page + 1), true)} className="grid h-7 w-7 place-items-center rounded-md border border-[var(--g-line)] disabled:opacity-40">›</button>
-								</div>
-							) : null}
-						</div>
+										},
+									},
+								]}
+							/>
+						)}
 					</>
 				)}
 			</div>

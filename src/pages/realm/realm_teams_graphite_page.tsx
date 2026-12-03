@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { AlertTriangle, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { find_tree_node, Sub_teams_button, Team_cell, Teams_search, Teams_table } from '@/components/graphite/g_teams_table';
 import { useAuthFetch } from '@/lib/auth_context';
 import { use_overview, relative_time } from '@/lib/overview';
 import { api_message, use_bff_read } from '@/lib/use_bff_read';
@@ -17,17 +18,15 @@ import { realm_path } from '@/lib/realm_url';
 import { type Realm_team_row, type Realm_teams_data } from '@/lib/realm_teams';
 import { Graphite_shell } from '@/components/graphite/graphite_shell';
 import { use_access } from '@/lib/access';
-import { Sort_th, use_table_sort } from '@/components/graphite/g_sort';
+import { use_table_sort } from '@/components/graphite/g_sort';
 import { Realm_nav } from '@/components/graphite/realm_nav';
 import { ROW_ACTION_CLS } from '@/components/graphite/g_kinds';
 import { Run_in_realm_dialog } from '@/components/run_in_realm_dialog';
 import { Blocking_error } from '@/pages/realm/realm_inbox_page';
-import { ROW_OPENS, use_row_open } from '@/components/graphite/g_row';
 import { Person } from '@/components/graphite/g_person';
 
 export const TEAMS_PAGE_SIZE = 25;
 
-const INPUT = 'h-8 rounded-md border border-[var(--g-line)] bg-[var(--g-bg)] px-2.5 text-[12.5px] text-[var(--g-ink)] outline-none focus:border-[var(--g-acc-line)]';
 /** Greyed out when your role doesn't allow it (the reason is the tooltip). */
 const GATED = 'disabled:cursor-not-allowed disabled:opacity-45';
 const PRIMARY = 'inline-flex items-center gap-1.5 rounded-md bg-[var(--g-acc)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--g-on-acc)] hover:bg-[var(--g-acc-hover)] disabled:opacity-50';
@@ -129,7 +128,6 @@ function Install_drawer({ realm_id, org_id, org_slug, installed, on_close, on_in
 }
 
 export function Component() {
-	const row = use_row_open();
 	const { org = '', slug = '' } = useParams();
 	const overview = use_overview();
 	const access = use_access(overview.data);
@@ -139,7 +137,6 @@ export function Component() {
 	const page = Math.max(0, Number(search.get('page') ?? 0) || 0);
 	/** Top-level (the default: teams people start), Recently run (started directly, newest first) or All; a search covers all. */
 	const show: 'teams' | 'recent' | 'all' = search.get('show') === 'all' ? 'all' : search.get('show') === 'recent' ? 'recent' : 'teams';
-	const [draft, set_draft] = useState(q);
 	const [running, set_running] = useState<Realm_team_row | null>(null);
 	const [installing, set_installing] = useState(() => search.get('install') === '1');
 	const [busy, set_busy] = useState<string | null>(null);
@@ -152,7 +149,6 @@ export function Component() {
 		if (!keep_page) p.delete('page');
 		return p;
 	}, { replace: true });
-	useEffect(() => { const t = setTimeout(() => { if (draft.trim() !== q) set_param('q', draft.trim() || null); }, 300); return () => clearTimeout(t); }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// Sorted by the BFF (or by Core on a search), so it is right across pages; default = team name.
 	const sort = use_table_sort({ keys: ['team', 'origin'], default_sort: { by: 'team', dir: 'asc' } });
@@ -167,41 +163,11 @@ export function Component() {
 	const manage = access.realm(realm_id, 'operate', 'realms.teams.manage');
 	const runnable = access.realm(realm_id, 'operate', 'teams.run');
 	const sidebar_realm = overview.data?.orgs.flatMap((o) => o.realms).find((r) => r.id === realm_id) ?? null;
-	const from = data && data.total ? data.offset + 1 : 0;
-	const to = data ? Math.min(data.offset + data.limit, data.total) : 0;
 
-	/** One team: name · version (and update badges), description, warnings; Sub-team; Last run; Run. */
-	const team_row = (r: Realm_team_row) => (
-									<tr key={r.label} {...row({ to: r.scope ? `${base}/teams/${encodeURIComponent(r.scope)}/${encodeURIComponent(r.slug)}${r.version ? `?v=${encodeURIComponent(r.version)}` : ''}` : null })} className={`border-b border-[var(--g-line-2)] last:border-b-0 ${r.scope ? ROW_OPENS : ''}`} data-testid={`team-${r.label}`}>
-										<td className="max-w-[520px] px-4 py-2.5">
-											{/* The team with the realm's version, e.g. @cliq/hello-world · 2.0.0 (↑ newer published). */}
-											<span className="flex min-w-0 items-center gap-1.5">
-												{r.scope ? <Link to={`${base}/teams/${encodeURIComponent(r.scope)}/${encodeURIComponent(r.slug)}${r.version ? `?v=${encodeURIComponent(r.version)}` : ''}`} className="truncate text-[13px] font-semibold hover:underline">{r.label}</Link> : <span className="truncate text-[13px] font-semibold">{r.label}</span>}
-												{r.version ? <span className="g-mono shrink-0 text-[12px] text-[var(--g-ink-3)]" data-testid="team-version">· {r.version}</span> : null}
-												{r.update_available ? <span title="A newer version is published: change the version on the team's page" className="shrink-0 rounded-full bg-[var(--g-acc-soft)] px-2 py-0.5 text-[11px] text-[var(--g-acc)]" data-testid="update-badge">↑ {r.latest_version} available</span> : null}
-												{r.sub_team_updates ? <span title="Newer versions of sub-teams it calls without a pinned version: re-install the team's version on its page to get them" className="shrink-0 rounded-full bg-[var(--g-soft)] px-2 py-0.5 text-[11px] text-[var(--g-ink-2,var(--g-ink))]" data-testid="sub-team-updates-badge">{r.sub_team_updates} sub-team update{r.sub_team_updates === 1 ? '' : 's'}</span> : null}
-											</span>
-											{r.description ? <span className="line-clamp-2 text-[12px] text-[var(--g-ink-2)]" data-testid="team-description">{r.description}</span> : null}
-																				<span className="flex flex-wrap gap-2 text-[11px] text-[var(--g-ink-3)]">
-												{r.origin === 'cli' ? <span>local install (not on Hub; nothing known about when to use it)</span> : null}
-												{!r.in_team_list ? <span>on a daemon, not on the realm’s team list</span> : null}
-												{r.missing_agents.length ? <span className="inline-flex items-center gap-1 text-[var(--g-warn-text)]"><AlertTriangle aria-hidden className="h-3 w-3" />needs agents: {r.missing_agents.join(', ')}</span> : null}
-											</span>
-										</td>
-										{/* Called by another team in this realm: a dot, the callers on hover. */}
-			<td className="px-4 py-2.5 text-center" data-testid="sub-team-cell">{r.used_by?.length ? <span role="img" aria-label={`Sub-team of ${r.used_by.join(', ')}`} title={`Run by ${r.used_by.join(', ')}`} className="inline-block h-2 w-2 rounded-full bg-[var(--g-ink-3)]" data-testid="sub-team-dot" /> : null}</td>
-			{/* Who published the latest version and when; local installs and versions from before Core recorded it: "—". */}
-			<td className="max-w-[200px] px-4 py-2.5 text-[12px] text-[var(--g-ink-2)]" data-testid="cell-published-by" title={r.latest_version ? `Latest: ${r.latest_version}` : undefined}>
-				<Person p={r.latest_published_by} />
-				{r.latest_published_by && r.latest_published_at ? <span className="block text-[11px] text-[var(--g-ink-3)]">{relative_time(r.latest_published_at)}</span> : null}
-			</td>
-			<td className="whitespace-nowrap px-4 py-2.5 text-[var(--g-ink-2)]">{r.last_run_at ? relative_time(r.last_run_at) : 'never'}</td>
-										<td className="px-4 py-2.5 text-right">
-											{r.scope && r.in_team_list ? <button type="button" disabled={!runnable.ok} title={runnable.reason ?? undefined} onClick={(e) => { e.stopPropagation(); set_running(r); }} className={`${ROW_ACTION_CLS} ${GATED} inline-flex items-center gap-1`}><Play aria-hidden className="h-3 w-3" />Run</button> : null}
-											{!r.in_team_list && r.team_id ? <button type="button" disabled={busy !== null || !manage.ok} title={manage.reason ?? undefined} onClick={(e) => { e.stopPropagation(); void add(r); }} className={`${ROW_ACTION_CLS} ${GATED}`}>Add to realm</button> : null}
-										</td>
-									</tr>
-	);
+	/** The page a team opens (its page in this realm, at the realm's version). */
+	const team_href_of = (r: Realm_team_row) => (r.scope ? `${base}/teams/${encodeURIComponent(r.scope)}/${encodeURIComponent(r.slug)}${r.version ? `?v=${encodeURIComponent(r.version)}` : ''}` : null);
+	/** A tree node's page in this realm: `@scope/slug` → the team page. */
+	const tree_href = (label: string) => { const [sc, nm] = label.replace(/^@/, '').split('/'); return nm ? `${base}/teams/${encodeURIComponent(sc)}/${encodeURIComponent(nm)}` : null; };
 
 	/** A team on a daemon but not on the realm's list: put it on the list. */
 	async function add(row: Realm_team_row) {
@@ -233,7 +199,7 @@ export function Component() {
 				) : (
 					<>
 						<div className="flex flex-wrap items-center gap-2">
-							<input aria-label="Search teams" value={draft} onChange={(e) => set_draft(e.target.value)} placeholder="Search by name or what you want to do…" className={`${INPUT} w-[300px]`} />
+							<Teams_search q={q} on_search={(v) => set_param('q', v)} placeholder="Search by name or what you want to do…" />
 							{/* A search covers every team, so the switch only shows without one. */}
 							{!q && data?.counts ? (
 								<div role="group" aria-label="Which teams" className="flex overflow-hidden rounded-md border border-[var(--g-line-strong)] text-[12px]">
@@ -247,35 +213,63 @@ export function Component() {
 							<button type="button" disabled={!realm_id || !manage.ok} title={manage.reason ?? undefined} onClick={() => set_installing(true)} className={`${PRIMARY} ${GATED} ml-auto`}><Plus aria-hidden className="h-3.5 w-3.5" />Install a team</button>
 						</div>
 						{msg ? <p role={msg.tone === 'bad' ? 'alert' : 'status'} className={`text-[12.5px] ${msg.tone === 'bad' ? 'text-[var(--g-bad)]' : 'text-[var(--g-ok)]'}`}>{msg.text}</p> : null}
-						<div className="overflow-hidden rounded-[10px] border border-[var(--g-line)] bg-[var(--g-panel)]">
-							{read.status === 'loading' ? <div className="h-[360px] animate-pulse" aria-busy="true" aria-label="Loading teams" /> : null}
-							{data && data.items.length === 0 ? (
-								<p className="px-4 py-12 text-center text-[13px] text-[var(--g-ink-3)]">{q ? 'No teams match this search.' : 'No teams in this realm yet — install one to get started.'}</p>
-							) : null}
-							{data && data.items.length ? (
-								<table className="w-full text-left text-[12.5px]">
-									<thead>
-										<tr className="border-b border-[var(--g-line)] text-[10.5px] uppercase tracking-[0.07em] text-[var(--g-ink-3)]">
-											<Sort_th sort={cols} k="team" className="px-4 py-2.5 font-semibold">Team</Sort_th>
-											<th className="whitespace-nowrap px-4 py-2.5 text-center font-semibold" title="Run by another team in this realm">Is Sub Team</th>
-											<th className="px-4 py-2.5 font-semibold">Last published by</th>
-											<th className="px-4 py-2.5 font-semibold">Last run</th>
-											<th className="w-[140px] px-4 py-2.5" />
-										</tr>
-									</thead>
-									<tbody>
-										{data.items.map(team_row)}
-									</tbody>
-								</table>
-							) : null}
-							{data && data.total > data.limit ? (
-								<div className="flex items-center justify-end gap-2 border-t border-[var(--g-line)] px-4 py-2.5 text-[12px] text-[var(--g-ink-3)]">
-									<span>{from}–{to} of {data.total}</span>
-									<button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => set_param('page', page - 1 ? String(page - 1) : null, true)} className="grid h-7 w-7 place-items-center rounded-md border border-[var(--g-line)] disabled:opacity-40">‹</button>
-									<button type="button" aria-label="Next page" disabled={to >= data.total} onClick={() => set_param('page', String(page + 1), true)} className="grid h-7 w-7 place-items-center rounded-md border border-[var(--g-line)] disabled:opacity-40">›</button>
-								</div>
-							) : null}
-						</div>
+						<Teams_table<Realm_team_row>
+							rows={data?.items ?? null}
+							row_key={(r) => r.label}
+							row_href={team_href_of}
+							row_testid={(r) => `team-${r.label}`}
+							sort={{ cols, team_key: 'team' }}
+							loading={read.status === 'loading'}
+							empty={q ? 'No teams match this search.' : 'No teams in this realm yet — install one to get started.'}
+							page={data ? { total: data.total, offset: data.offset, limit: data.limit, on_page: (n) => set_param('page', n ? String(n) : null, true) } : undefined}
+							team={(r) => (
+								<Team_cell
+									name={r.label}
+									href={team_href_of(r)}
+									after={r.version ? <span className="g-mono shrink-0 text-[12px] text-[var(--g-ink-3)]" data-testid="team-version">· {r.version}</span> : null}
+									badges={<>
+										{r.update_available ? <span title="A newer version is published: change the version on the team's page" className="shrink-0 rounded-full bg-[var(--g-acc-soft)] px-2 py-0.5 text-[11px] text-[var(--g-acc)]" data-testid="update-badge">↑ {r.latest_version} available</span> : null}
+										{r.sub_team_updates ? <span title="Newer versions of sub-teams it calls without a pinned version: re-install the team's version on its page to get them" className="shrink-0 rounded-full bg-[var(--g-soft)] px-2 py-0.5 text-[11px] text-[var(--g-ink-2,var(--g-ink))]" data-testid="sub-team-updates-badge">{r.sub_team_updates} sub-team update{r.sub_team_updates === 1 ? '' : 's'}</span> : null}
+										<Sub_teams_button node={find_tree_node(data?.tree, r.label)} href={tree_href} />
+									</>}
+									description={r.description}
+									notes={
+										<span className="flex flex-wrap gap-2 text-[11px] text-[var(--g-ink-3)]">
+											{r.origin === 'cli' ? <span>local install (not on Hub; nothing known about when to use it)</span> : null}
+											{!r.in_team_list ? <span>on a daemon, not on the realm’s team list</span> : null}
+											{r.missing_agents.length ? <span className="inline-flex items-center gap-1 text-[var(--g-warn-text)]"><AlertTriangle aria-hidden className="h-3 w-3" />needs agents: {r.missing_agents.join(', ')}</span> : null}
+										</span>
+									}
+								/>
+							)}
+							cols={[
+								{
+									// Called by another team in this realm: a dot, the callers on hover.
+									id: 'sub', head: 'Is Sub Team', title: 'Run by another team in this realm', th_class: 'whitespace-nowrap text-center', td_class: 'text-center',
+									cell: (r) => (r.used_by?.length ? <span role="img" aria-label={`Sub-team of ${r.used_by.join(', ')}`} title={`Run by ${r.used_by.join(', ')}`} className="inline-block h-2 w-2 rounded-full bg-[var(--g-ink-3)]" data-testid="sub-team-dot" /> : null),
+								},
+								{
+									// Who published the latest version and when; local installs and versions from before Core recorded it: "—".
+									id: 'published', head: 'Last published by', td_class: 'max-w-[200px] text-[12px] text-[var(--g-ink-2)]',
+									cell: (r) => (
+										<span data-testid="cell-published-by" title={r.latest_version ? `Latest: ${r.latest_version}` : undefined}>
+											<Person p={r.latest_published_by} />
+											{r.latest_published_by && r.latest_published_at ? <span className="block text-[11px] text-[var(--g-ink-3)]">{relative_time(r.latest_published_at)}</span> : null}
+										</span>
+									),
+								},
+								{ id: 'last_run', head: 'Last run', td_class: 'whitespace-nowrap text-[var(--g-ink-2)]', cell: (r) => (r.last_run_at ? relative_time(r.last_run_at) : 'never') },
+								{
+									id: 'actions', head: null, th_class: 'w-[140px]', td_class: 'text-right',
+									cell: (r) => (
+										<>
+											{r.scope && r.in_team_list ? <button type="button" disabled={!runnable.ok} title={runnable.reason ?? undefined} onClick={(e) => { e.stopPropagation(); set_running(r); }} className={`${ROW_ACTION_CLS} ${GATED} inline-flex items-center gap-1`}><Play aria-hidden className="h-3 w-3" />Run</button> : null}
+											{!r.in_team_list && r.team_id ? <button type="button" disabled={busy !== null || !manage.ok} title={manage.reason ?? undefined} onClick={(e) => { e.stopPropagation(); void add(r); }} className={`${ROW_ACTION_CLS} ${GATED}`}>Add to realm</button> : null}
+										</>
+									),
+								},
+							]}
+						/>
 					</>
 				)}
 			</div>

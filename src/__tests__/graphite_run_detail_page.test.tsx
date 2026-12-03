@@ -27,7 +27,7 @@ vi.mock('@/components/run_in_realm_dialog', () => ({
 	),
 }));
 
-import { Component as RunPage, LIVE_POLL_MS, IDLE_POLL_MS } from '@/pages/realm/run_detail_page';
+import { Component as RunPage, LIVE_POLL_MS, IDLE_POLL_MS, run_timing } from '@/pages/realm/run_detail_page';
 
 function Where() {
 	const loc = useLocation();
@@ -680,3 +680,30 @@ describe('Graphite run detail — run history', () => {
 	});
 });
 
+
+describe('run_timing (resumed runs keep their first start in Core)', () => {
+	const H = 3_600_000;
+	const now = 100 * H;
+	const at = (n: number, start: number | null, end: number | null, state: 'completed' | 'failed' | 'running' = 'failed') => ({ n, started_at: start, from_phase: null, ended_at: end, state, failed_phase: null, error: null });
+
+	it('one attempt: started → completed, no resume', () => {
+		expect(run_timing({ started_at: 90 * H, completed_at: 92 * H }, [at(1, 90 * H, 92 * H, 'completed')], false, now)).toEqual({ resumed_at: null, active_ms: 2 * H });
+		expect(run_timing({ started_at: 99 * H, completed_at: null }, null, true, now)).toEqual({ resumed_at: null, active_ms: H });
+	});
+
+	it('resumed: the latest attempt is "resumed", the time sums the attempts (the gap left out)', () => {
+		// First try ran 59h→55h ago and failed; resumed 18h ago, done a minute later.
+		const run = { started_at: 41 * H, completed_at: 82 * H + 60_000 };
+		expect(run_timing(run, [at(1, 41 * H, 45 * H), at(2, 82 * H, 82 * H + 60_000, 'completed')], false, now)).toEqual({ resumed_at: 82 * H, active_ms: 4 * H + 60_000 });
+	});
+
+	it('resumed and running: the last attempt runs until now', () => {
+		const run = { started_at: 10 * H, completed_at: null };
+		expect(run_timing(run, [at(1, 10 * H, 12 * H), at(2, 99 * H, null, 'running')], true, now)).toEqual({ resumed_at: 99 * H, active_ms: 3 * H });
+	});
+
+	it('an attempt without times: falls back to started → completed', () => {
+		const run = { started_at: 10 * H, completed_at: 20 * H };
+		expect(run_timing(run, [at(1, null, 12 * H), at(2, 15 * H, 20 * H, 'completed')], false, now)).toEqual({ resumed_at: 15 * H, active_ms: 10 * H });
+	});
+});
