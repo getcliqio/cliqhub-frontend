@@ -60,6 +60,8 @@ describe('Realm teams page', () => {
 		// The realm header's own read aside, one page read.
 		expect(calls.filter((c) => c.url !== '/v1/realm_inbox/get' && c.url !== '/v1/hugs/get' /* the shell's HUGs badge */)).toEqual([{ url: '/v1/realm_teams/get', body: { org_slug: 'measureone', slug: 'prod-us', limit: 25, offset: 0 } }]);
 		expect(within(fd).getByTestId('update-badge')).toHaveTextContent('↑ 2.5.0 available');
+		// The team's avatar, as on the Teams list.
+		expect(fd.querySelector('span[aria-hidden].rounded-lg')).toHaveTextContent('FD');
 		expect(screen.queryByRole('columnheader', { name: /Version/ })).toBeNull();
 		expect(screen.queryByRole('columnheader', { name: /Online daemons/ })).toBeNull();
 		expect(screen.queryByTestId('online-current')).toBeNull();
