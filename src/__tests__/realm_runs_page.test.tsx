@@ -65,7 +65,7 @@ describe('Realm runs page', () => {
 		const calls = route_fetch();
 		render_page();
 		await screen.findByTestId('run-run-1');
-		expect(calls).toEqual([{ org_slug: 'measureone', slug: 'prod-us', limit: 25, offset: 0 }]);
+		expect(calls).toEqual([{ org_slug: 'measureone', slug: 'prod-us', limit: 25, offset: 0, sort_by: 'started_at', sort_dir: 'desc' }]);
 		expect(screen.getByRole('button', { name: /Running\s*3/ })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: /All\s*1,284/ })).toHaveAttribute('aria-pressed', 'true');
 		expect(within(screen.getByTestId('run-run-1')).getByRole('link', { name: 'PROJ-491 · Webhook signing' })).toHaveAttribute('href', '/o/measureone/realms/prod-us/runs/run-1');
@@ -90,11 +90,13 @@ describe('Realm runs page', () => {
 		expect(within(w1).getByTestId('cell-started-by')).toHaveTextContent('SSSapan Shah');
 		expect(within(screen.getByTestId('run-w2')).getByTestId('cell-started-by')).toHaveTextContent('—');
 		expect(within(w1).getByTestId('cell-team')).toHaveTextContent('@cliq/dev · 2.0.0');
+		expect(within(w1).getByTestId('cell-team').querySelector('[aria-hidden]')).toHaveTextContent('DE');
 		expect(within(w1).getByTestId('cell-state')).toHaveTextContent(/at human-review$/);
 		expect(within(w1).getByTestId('cell-state')).not.toHaveTextContent(/Needs you/);
 		expect(within(w1).getByTestId('cell-daemon')).toHaveTextContent('mac-1');
 		const w2 = screen.getByTestId('run-w2');
-		expect(within(w2).getByTestId('cell-team')).toHaveTextContent(/^@cliq\/dev$/);
+		// The team's avatar (initials, as on the Teams list), then the team without a version.
+		expect(within(w2).getByTestId('cell-team')).toHaveTextContent(/^DE@cliq\/dev$/);
 		expect(within(w2).queryByTestId('needs-you')).toBeNull();
 		expect(within(w2).getByTestId('cell-daemon')).toHaveTextContent('d-abcdef');
 	});
@@ -181,17 +183,20 @@ describe('Realm runs page', () => {
 		expect(duration(1000, 1000 + 65 * 60_000)).toBe('1h 05m');
 	});
 
-	it('sortable headers sort in Core across pages: click → sort_by / sort_dir, back to page 1', async () => {
+	it('default is newest started first (always sent: Core defaults to last updated); headers sort in Core across pages, back to page 1', async () => {
 		const calls = route_fetch((b) => ({ body: { ok: true, data: runs({ offset: Number(b.offset) || 0, sortable: ['run_name', 'state', 'team', 'started_at', 'last_updated_at'] }) } }));
 		render_page('/o/measureone/realms/prod-us/runs?page=2');
 		await screen.findByTestId('run-run-1');
-		expect(calls[0]).toEqual({ org_slug: 'measureone', slug: 'prod-us', limit: 25, offset: 50 });
-		expect(screen.queryByRole('button', { name: 'Phase' })).toBeNull();
-		fireEvent.click(screen.getByRole('button', { name: 'Started' }));
-		await waitFor(() => expect(calls.at(-1)).toEqual({ org_slug: 'measureone', slug: 'prod-us', limit: 25, offset: 0, sort_by: 'started_at', sort_dir: 'desc' }));
-		// Date columns start newest first.
-		expect(screen.getByTestId('where')).toHaveTextContent('?sort=started_at&dir=desc');
+		expect(calls[0]).toEqual({ org_slug: 'measureone', slug: 'prod-us', limit: 25, offset: 50, sort_by: 'started_at', sort_dir: 'desc' });
 		expect(await screen.findByRole('columnheader', { name: /^Started(?! by)/ })).toHaveAttribute('aria-sort', 'descending');
+		expect(screen.queryByRole('button', { name: 'Phase' })).toBeNull();
+		// Started is already the sort: a click flips it to oldest first.
+		fireEvent.click(screen.getByRole('button', { name: 'Started' }));
+		await waitFor(() => expect(calls.at(-1)).toEqual({ org_slug: 'measureone', slug: 'prod-us', limit: 25, offset: 0, sort_by: 'started_at', sort_dir: 'asc' }));
+		expect(screen.getByTestId('where')).toHaveTextContent('?sort=started_at&dir=asc');
+		// Another column: its own sort, sent as asked.
+		fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+		await waitFor(() => expect(calls.at(-1)).toMatchObject({ sort_by: 'run_name', sort_dir: 'asc' }));
 	});
 });
 

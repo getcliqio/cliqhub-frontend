@@ -12,6 +12,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { AlertTriangle, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { find_tree_node, Sub_teams_button, Team_cell, Teams_search, Teams_table } from '@/components/graphite/g_teams_table';
 import { useAuthFetch } from '@/lib/auth_context';
+import { Team_avatar } from '@/pages/teams/teams_graphite_page';
 import { use_overview, relative_time } from '@/lib/overview';
 import { api_message, use_bff_read } from '@/lib/use_bff_read';
 import { realm_path } from '@/lib/realm_url';
@@ -224,6 +225,7 @@ export function Component() {
 							page={data ? { total: data.total, offset: data.offset, limit: data.limit, on_page: (n) => set_param('page', n ? String(n) : null, true) } : undefined}
 							team={(r) => (
 								<Team_cell
+									avatar={<Team_avatar name={r.slug} />}
 									name={r.label}
 									href={team_href_of(r)}
 									after={r.version ? <span className="g-mono shrink-0 text-[12px] text-[var(--g-ink-3)]" data-testid="team-version">· {r.version}</span> : null}

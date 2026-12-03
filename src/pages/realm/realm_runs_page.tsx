@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { RefreshCw } from 'lucide-react';
+import { Team_avatar } from '@/pages/teams/teams_graphite_page';
 import { use_overview, relative_time } from '@/lib/overview';
 import { use_bff_read } from '@/lib/use_bff_read';
 import { run_href } from '@/lib/realm_inbox';
@@ -22,6 +23,8 @@ import { Blocking_error } from '@/pages/realm/realm_inbox_page';
 import { ROW_OPENS, use_row_open } from '@/components/graphite/g_row';
 import { Person } from '@/components/graphite/g_person';
 
+/** The runs list without a sort param: newest started first. */
+export const DEFAULT_RUNS_SORT = { by: 'started_at', dir: 'desc' } as const;
 export const RUNS_PAGE_SIZE = 25;
 export const RUNS_REFRESH_MS = 20_000;
 
@@ -89,11 +92,13 @@ export function Component() {
 
 	useEffect(() => { const t = setTimeout(() => { if (draft.trim() !== q) set_param('q', draft.trim() || null); }, 300); return () => clearTimeout(t); }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// Sorted by Core (runs/get sort_by), so it is right across pages; default = last updated first.
-	const sort = use_table_sort({ keys: ['run_name', 'state', 'team', 'started_at', 'last_updated_at'], default_sort: { by: 'last_updated_at', dir: 'desc' }, first_dir: { started_at: 'desc', last_updated_at: 'desc' } });
+	// Sorted by Core (runs/get sort_by), so it is right across pages; default = newest started first. Core's own
+	// default is last updated (a column this table doesn't show), so the default is always sent.
+	const sort = use_table_sort({ keys: ['run_name', 'state', 'team', 'started_at', 'last_updated_at'], default_sort: DEFAULT_RUNS_SORT, first_dir: { started_at: 'desc', last_updated_at: 'desc' } });
+	const sort_body = 'sort_by' in sort.body ? sort.body : { sort_by: DEFAULT_RUNS_SORT.by, sort_dir: DEFAULT_RUNS_SORT.dir };
 	const body: Record<string, unknown> | null = org && slug ? {
 		org_slug: org, slug, limit: RUNS_PAGE_SIZE, offset: page * RUNS_PAGE_SIZE,
-		...(state ? { state } : {}), ...(q ? { q } : {}), ...(origin ? { origin } : {}), ...sort.body, ...(range ? { since_ms: since_base - RANGE_MS[range] } : {}),
+		...(state ? { state } : {}), ...(q ? { q } : {}), ...(origin ? { origin } : {}), ...sort_body, ...(range ? { since_ms: since_base - RANGE_MS[range] } : {}),
 	} : null;
 	const read = use_bff_read<Realm_runs_data>('/v1/realm_runs/get', body, { refresh_ms: RUNS_REFRESH_MS, fallback_error: 'Could not load runs.' });
 	const data = read.data;
@@ -190,7 +195,13 @@ export function Component() {
 														) : r.error && (r.state === 'failed' || r.state === 'crashed') ? <span className="g-mono block truncate text-[11px] text-[var(--g-bad)]">{r.error}</span> : <span className="g-mono block truncate text-[11px] text-[var(--g-ink-3)]">{r.run_id}</span>}
 													</td>
 													{/* Team with the version it ran, e.g. @cliq/hello-world · 2.0.0 */}
-													<td className="g-mono max-w-[240px] truncate px-4 py-2.5 text-[12px] text-[var(--g-ink-2)]" data-testid="cell-team">{r.team ?? '—'}{r.version ? <span className="text-[var(--g-ink-3)]"> · {r.version}</span> : null}</td>
+													<td className="g-mono max-w-[260px] px-4 py-2.5 text-[12px] text-[var(--g-ink-2)]" data-testid="cell-team">
+														{/* The team's avatar, as on the Teams list (initials and colour from its name). */}
+														<span className="flex min-w-0 items-center gap-2">
+															{r.team ? <Team_avatar name={short || r.team} size={22} /> : null}
+															<span className="truncate">{r.team ?? '—'}{r.version ? <span className="text-[var(--g-ink-3)]"> · {r.version}</span> : null}</span>
+														</span>
+													</td>
 													{/* Needing you is a state of its own: an unanswered Hug for this run reached you. */}
 													<td className="px-4 py-2.5" data-testid="cell-state">
 														<State_pill state={r.state} />
