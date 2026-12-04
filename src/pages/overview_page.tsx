@@ -20,7 +20,6 @@ import {
 	type Overview_run,
 	type Overview_run_status,
 } from '@/lib/overview';
-import { realm_path } from '@/lib/realm_url';
 import { use_view_scope } from '@/lib/view_scope';
 import { KIND_STRIPE } from '@/components/graphite/g_kinds';
 import { Graphite_shell, Org_chip } from '@/components/graphite/graphite_shell';
@@ -222,13 +221,11 @@ export function Overview_view({ data, realm_id, on_realm }: { data: Overview_dat
 
 	const realms = useMemo(() => view.orgs.flatMap((o) => o.realms.map((r) => ({ r, org: o })))
 		.sort((a, b) => realm_label(a.r).localeCompare(realm_label(b.r))), [view.orgs]);
-	const realm = realm_id ? realms.find((x) => x.r.id === realm_id) ?? null : null;
 
 	const t = view.totals;
 	const live_realms = new Set(view.runs.filter((r) => LIVE.has(r.status)).map((r) => r.realm_id).filter(Boolean)).size;
 	const rows = sort_runs(view.runs.filter((r) => matches(r, status)), sort, now);
 	const total = t.running + t.ended_24h;
-	const all_runs_href = realm ? `${realm_path(realm.r.org_slug, realm.r.slug)}/runs` : '/runs';
 
 	if (data.totals.realms === 0 && !data.partial) return <Empty_no_realms />;
 
@@ -308,10 +305,9 @@ export function Overview_view({ data, realm_id, on_realm }: { data: Overview_dat
 					</div>
 				)}
 
-				<div className="flex items-center gap-2 border-t border-[var(--g-line-2)] px-4 py-2.5 text-[12px] text-[var(--g-ink-3)]">
-					{total > view.runs.length ? <span data-testid="runs-capped">Showing {view.runs.length} of {total}</span> : null}
-					<Link to={all_runs_href} className="ml-auto font-semibold text-[var(--g-acc)] hover:underline">View all runs →</Link>
-				</div>
+				{total > view.runs.length ? (
+					<p className="border-t border-[var(--g-line-2)] px-4 py-2.5 text-[12px] text-[var(--g-ink-3)]" data-testid="runs-capped">Showing {view.runs.length} of {total}</p>
+				) : null}
 			</section>
 		</div>
 	);

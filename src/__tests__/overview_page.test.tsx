@@ -174,7 +174,7 @@ describe('Overview page', () => {
 		expect(screen.getByTestId('where')).not.toHaveTextContent('status=');
 	});
 
-	it('realm filter asks the BFF for that realm (exact counts), keeps it in the URL, and links its runs list', async () => {
+	it('realm filter asks the BFF for that realm (exact counts) and keeps it in the URL; no "View all runs"', async () => {
 		const spy = respond(multi_org_overview());
 		render_page();
 		const select = await screen.findByTestId('filter-realm');
@@ -183,7 +183,7 @@ describe('Overview page', () => {
 		await waitFor(() => expect(overview_calls(spy)).toHaveLength(2));
 		expect(JSON.parse(String((overview_calls(spy)[1] as [string, RequestInit])[1].body))).toEqual({ realm_id: 'r-prod' });
 		expect(screen.getByTestId('where')).toHaveTextContent('realm=r-prod');
-		expect(screen.getByRole('link', { name: 'View all runs →' })).toHaveAttribute('href', '/o/measureone/realms/prod-us/runs');
+		expect(screen.queryByRole('link', { name: /View all runs/ })).toBeNull();
 	});
 
 	it('says when there are more runs than shown', async () => {
