@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { item_href, relative_time, scope_overview } from '@/lib/overview';
+import { relative_time, run_href, scope_overview } from '@/lib/overview';
 import { multi_org_overview, ORG_A, ORG_B } from './fixtures_overview';
 
 describe('scope_overview', () => {
@@ -8,12 +8,13 @@ describe('scope_overview', () => {
 		expect(scope_overview(d, null)).toBe(d);
 	});
 
-	it('narrows orgs, totals and lists to one org without refetching', () => {
+	it('narrows orgs, counts and runs to one org without refetching', () => {
 		const d = multi_org_overview();
 		const v = scope_overview(d, ORG_B);
 		expect(v.orgs.map((o) => o.slug)).toEqual(['acme-labs']);
-		expect(v.totals).toMatchObject({ orgs: 1, realms: 1, active_runs: 0, daemons_total: 1 });
-		expect(v.live_runs).toEqual([]);
+		expect(v.totals).toMatchObject({ orgs: 1, realms: 1, running: 0, ended_24h: 1, completed_24h: 1 });
+		expect(v.runs.map((r) => r.run_id)).toEqual(['run-7']);
+		expect(v.runs_total).toBe(1);
 	});
 
 	it('treats an errored org as zero and partial', () => {
@@ -21,21 +22,19 @@ describe('scope_overview', () => {
 		d.orgs[0] = { ...d.orgs[0], status: 'error', error: 'boom', realms: [] };
 		const v = scope_overview(d, ORG_A);
 		expect(v.partial).toBe(true);
-		expect(v.totals.awaiting_input).toBe(0);
+		expect(v.totals.running).toBe(0);
 	});
 });
 
-describe('item_href', () => {
+describe('run_href', () => {
 	it('links runs into their realm', () => {
-		expect(item_href(multi_org_overview().live_runs[0])).toBe('/o/measureone/realms/prod-us/runs/run-1843');
+		expect(run_href(multi_org_overview().runs[0]!)).toBe('/o/measureone/realms/prod-us/runs/run-1843');
 	});
 	it('falls back to the global run route when the realm is unknown', () => {
-		const item = { ...multi_org_overview().live_runs[0], realm_slug: null };
-		expect(item_href(item)).toBe('/runs/run-1843');
+		expect(run_href({ ...multi_org_overview().runs[0]!, realm_slug: null })).toBe('/runs/run-1843');
 	});
 	it('encodes ids', () => {
-		const item = { ...multi_org_overview().live_runs[0], run_id: 'a/b' };
-		expect(item_href(item)).toBe('/o/measureone/realms/prod-us/runs/a%2Fb');
+		expect(run_href({ ...multi_org_overview().runs[0]!, run_id: 'a/b' })).toBe('/o/measureone/realms/prod-us/runs/a%2Fb');
 	});
 });
 

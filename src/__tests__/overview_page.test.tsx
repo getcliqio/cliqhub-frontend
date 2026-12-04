@@ -10,7 +10,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import type { Overview_data } from '@/lib/overview';
 import type { Inbox_item } from '@/lib/inbox';
-import { multi_org_overview, single_org_overview, org, realm, counts, gs_response, ORG_A, ORG_B } from './fixtures_overview';
+import { multi_org_overview, single_org_overview, org, realm, counts, run, gs_response, ORG_A, ORG_B } from './fixtures_overview';
 
 const auth = {
 	user: { id: 'u1', username: 'sapan', display_name: 'Sapan Shah', email: 's@x.com', role: 'user' as 'user' | 'admin', preferences: {} },
@@ -65,7 +65,7 @@ describe('Overview page', () => {
 	it('makes exactly one BFF call and no direct Core fan-out', async () => {
 		const spy = respond(multi_org_overview());
 		render_page();
-		await screen.findByRole('heading', { level: 1, name: /MeasureOne/ });
+		await screen.findByTestId('stat-running');
 		expect(overview_calls(spy)).toHaveLength(1);
 		const [url, init] = overview_calls(spy)[0] as [string, RequestInit];
 		expect(url).toBe('/v1/overview/get');
@@ -73,125 +73,152 @@ describe('Overview page', () => {
 		expect(JSON.parse(String(init.body))).toEqual({});
 	});
 
-	it('opens in the remembered org: its counts, items and realms only', async () => {
+	it('opens in the remembered org: its counts and runs only (PLAN-dashboard.md)', async () => {
 		respond(multi_org_overview());
 		render_page();
-		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('MeasureOne');
-		expect(screen.getByText(/you’re an owner/)).toBeInTheDocument();
-		expect(screen.queryByText(/All my work/)).toBeNull();
-		expect(screen.getByTestId('stat-Runs waiting')).toHaveTextContent('1');
-		const panel = screen.getByRole('region', { name: 'Realms' });
-		expect(within(panel).getByTestId('realm-measureone-prod-us')).toHaveAttribute('href', '/o/measureone/realms/prod-us/inbox');
-		expect(within(panel).queryByTestId('realm-acme-labs-sandbox')).toBeNull();
+		expect(await screen.findByTestId('stat-running')).toHaveTextContent('2');
+		expect(screen.getByTestId('view-switcher')).toHaveTextContent('MeasureOne');
+		expect(screen.getByTestId('stat-running')).toHaveTextContent('in 1 realm');
+		const done = screen.getByTestId('stat-finished');
+		expect(done).toHaveTextContent('Finished · last 24h');
+		expect(done).toHaveTextContent('12');
+		expect(within(done).getByTestId('count-completed')).toHaveTextContent('9 completed');
+		expect(within(done).getByTestId('count-failed')).toHaveTextContent('2 failed');
+		expect(within(done).getByTestId('count-cancelled')).toHaveTextContent('1 cancelled');
+		const table = screen.getByTestId('runs-table');
+		expect(within(table).getAllByTestId(/^run-/).map((r) => r.dataset.testid)).toEqual(['run-run-1843', 'run-run-1850', 'run-run-1801', 'run-run-1799']);
+		expect(within(table).queryByTestId('run-run-7')).toBeNull();
 	});
 
-	it('?org= wins over the remembered org, re-scopes everything without another request, and is remembered', async () => {
+	it('nothing else: no greeting, HUGs card, Realms panel, Needs attention or Daemons', async () => {
+		respond(multi_org_overview());
+		render_page();
+		await screen.findByTestId('stat-running');
+		for (const gone of ['hugs-in-gethugs', 'needs-attention', 'stat-Daemons', 'stat-Runs waiting']) expect(screen.queryByTestId(gone)).toBeNull();
+		expect(screen.queryByRole('region', { name: 'Realms' })).toBeNull();
+		expect(screen.queryByText(/Good (morning|afternoon|evening)/)).toBeNull();
+	});
+
+	it('each row: status, run (linking to it), team, realm, phase, started, duration; a waiting run says so', async () => {
+		respond(multi_org_overview());
+		render_page();
+		const live = await screen.findByTestId('run-run-1843');
+		expect(within(live).getByTestId('status-running')).toHaveTextContent('running');
+		expect(within(live).getByRole('link', { name: 'PROJ-491 · Webhook signing' })).toHaveAttribute('href', '/o/measureone/realms/prod-us/runs/run-1843');
+		expect(live).toHaveTextContent('@cliq/feature-dev-js');
+		expect(live).toHaveTextContent('prod-us');
+		expect(live).toHaveTextContent('build');
+		expect(live).toHaveTextContent('14m ago');
+		expect(live).toHaveTextContent('14m');
+		expect(within(screen.getByTestId('run-run-1850')).getByTestId('status-waiting')).toHaveTextContent('⏸waiting');
+		// A green dot on the left marks live runs; the status is the last column.
+		expect(within(live).getByTestId('live-dot')).toBeInTheDocument();
+		expect(within(live).getByTestId('live-dot')).toHaveAttribute('data-pulse', 'true');
+		expect(within(screen.getByTestId('run-run-1850')).getByTestId('live-dot')).toHaveAttribute('data-pulse', 'false');
+		expect(within(screen.getByTestId('run-run-1801')).queryByTestId('live-dot')).toBeNull();
+		const cells = live.querySelectorAll('td');
+		expect(cells[cells.length - 1]).toContainElement(within(live).getByTestId('status-running'));
+		expect(within(screen.getByTestId('runs-table')).getAllByRole('columnheader').at(-1)).toHaveTextContent('Status');
+		const ok = screen.getByTestId('run-run-1801');
+		expect(within(ok).getByTestId('status-completed')).toBeInTheDocument();
+		expect(ok).toHaveTextContent('1h');
+		const bad = screen.getByTestId('run-run-1799');
+		expect(within(bad).getByTestId('status-failed')).toBeInTheDocument();
+		expect(bad).toHaveTextContent('ask');
+	});
+
+	it('?org= re-scopes counts and runs without another request', async () => {
 		const spy = respond(multi_org_overview());
 		render_page('/home?org=acme-labs');
-		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Acme Labs');
-		expect(screen.getByText(/you’re a member/)).toBeInTheDocument();
-		expect(screen.getByTestId('stat-Runs waiting')).toHaveTextContent('0');
-		expect(screen.getByRole('region', { name: 'Realms' })).toHaveTextContent('sandbox');
-		expect(screen.getByRole('region', { name: 'Realms' })).not.toHaveTextContent('prod-us');
-		expect(screen.getByText('Nothing is running right now.')).toBeInTheDocument();
+		expect(await screen.findByTestId('stat-running')).toHaveTextContent('0');
+		expect(screen.getByTestId('stat-running')).toHaveTextContent('nothing running');
+		expect(screen.getByTestId('stat-finished')).toHaveTextContent('1 completed');
+		expect(within(screen.getByTestId('runs-table')).getAllByTestId(/^run-/).map((r) => r.dataset.testid)).toEqual(['run-run-7']);
 		expect(overview_calls(spy)).toHaveLength(1);
 		await waitFor(() => expect(window.localStorage.getItem('cliqhub.last_org')).toBe('acme-labs'));
 	});
 
-	it('an unknown ?org= falls back to the remembered org (never leaks or blanks)', async () => {
-		respond(multi_org_overview());
-		render_page('/home?org=not-mine');
-		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('MeasureOne');
-		expect(screen.getByTestId('view-switcher')).toHaveTextContent('MeasureOne');
-	});
-
-	it('several orgs and none remembered: pick one first; the pick is remembered', async () => {
-		window.localStorage.clear();
+	it('sorts by a column header: first click, then reversed, then back to the server order', async () => {
 		respond(multi_org_overview());
 		render_page();
-		const picker = await screen.findByTestId('org-picker');
-		expect(within(picker).getByRole('heading', { name: 'Choose an organization' })).toBeInTheDocument();
-		expect(screen.getByTestId('view-switcher')).toHaveTextContent('Choose one');
-		// No realms in the sidebar until an org is chosen.
-		expect(within(screen.getByTestId('sidebar-realms')).queryAllByRole('link')).toHaveLength(0);
-		fireEvent.click(within(picker).getByTestId('pick-org-acme-labs'));
-		expect(await screen.findByTestId('where')).toHaveTextContent('/home?org=acme-labs');
-		expect(window.localStorage.getItem('cliqhub.last_org')).toBe('acme-labs');
+		const table = await screen.findByTestId('runs-table');
+		const order = () => within(table).getAllByTestId(/^run-/).map((r) => r.dataset.testid!.slice(4));
+		fireEvent.click(within(table).getByTestId('sort-run'));
+		expect(order()).toEqual(['run-1799', 'run-1850', 'run-1801', 'run-1843']);
+		expect(within(table).getByTestId('sort-run').closest('th')).toHaveAttribute('aria-sort', 'ascending');
+		fireEvent.click(within(table).getByTestId('sort-run'));
+		expect(order()).toEqual(['run-1843', 'run-1801', 'run-1850', 'run-1799']);
+		fireEvent.click(within(table).getByTestId('sort-run'));
+		expect(order()).toEqual(['run-1843', 'run-1850', 'run-1801', 'run-1799']);
+		fireEvent.click(within(table).getByTestId('sort-duration'));
+		expect(order()[0]).toBe('run-1801');
 	});
 
-	it('a single-org user is always in their org (no picker)', async () => {
-		window.localStorage.clear();
-		respond(single_org_overview());
-		render_page();
-		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('MeasureOne');
-		expect(screen.queryByTestId('org-picker')).toBeNull();
-	});
-
-	it('realms are labelled by name (slug as secondary) in the sidebar', async () => {
-		const data = multi_org_overview();
-		data.orgs[0].realms[1] = { ...data.orgs[0].realms[1], slug: 'measureone', name: 'measureone-sdlc' };
-		respond(data);
-		render_page();
-		const side = await screen.findByTestId('sidebar-realms');
-		const link = await within(side).findByRole('link', { name: /measureone-sdlc/ });
-		expect(link.getAttribute('href')).toBe('/o/measureone/realms/measureone/inbox');
-	});
-
-	it('single org, org view: realms panel sorted waiting-on-you first', async () => {
-		respond(single_org_overview());
-		render_page('/home?org=measureone');
-		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('MeasureOne');
-		const names = within(screen.getByRole('region', { name: 'Realms' })).getAllByRole('link').map((a) => a.textContent ?? '');
-		expect(names[0]).toBe('All 2 realms →');
-		expect(names.slice(1).map((n) => n.match(/prod-us|staging/)?.[0])).toEqual(['prod-us', 'staging']);
-	});
-
-	it('HUGs are answered in getHugs: the dashboard links there, and lists none itself (PLAN-gethugs-step6-ui-link.md)', async () => {
+	it('status filter and the stat clicks narrow the table, kept in the URL', async () => {
 		respond(multi_org_overview());
 		render_page();
-		await screen.findByRole('heading', { level: 1, name: /MeasureOne/ });
-		expect(within(screen.getByTestId('hugs-in-gethugs')).getByRole('link', { name: /Open your HUGs/ })).toHaveAttribute('href', '/hugs');
-		expect(screen.queryByText('Approve architecture · PROJ-482')).toBeNull();
-		expect(screen.queryAllByRole('link', { name: 'Answer' })).toEqual([]);
+		const table = await screen.findByTestId('runs-table');
+		const ids = () => within(table).queryAllByTestId(/^run-/).map((r) => r.dataset.testid!.slice(4));
+		fireEvent.click(within(screen.getByTestId('stat-finished')).getByTestId('count-failed'));
+		expect(ids()).toEqual(['run-1799']);
+		expect(screen.getByTestId('where')).toHaveTextContent('status=failed');
+		fireEvent.click(within(screen.getByTestId('stat-running')).getByRole('button', { name: /Show the 2 running runs/ }));
+		expect(ids()).toEqual(['run-1843', 'run-1850']);
+		fireEvent.change(screen.getByTestId('filter-status'), { target: { value: 'finished' } });
+		expect(ids()).toEqual(['run-1801', 'run-1799']);
+		fireEvent.change(screen.getByTestId('filter-status'), { target: { value: 'cancelled' } });
+		expect(screen.getByTestId('runs-empty')).toHaveTextContent('No runs match this filter.');
+		fireEvent.change(screen.getByTestId('filter-status'), { target: { value: 'all' } });
+		expect(ids()).toHaveLength(4);
+		expect(screen.getByTestId('where')).not.toHaveTextContent('status=');
 	});
 
-	it('Needs attention: only problems for this org from the latest events, with a way into the inbox', async () => {
-		const ev = (id: string, event: string, org_id: string | null = ORG_A): Inbox_item => ({
-			id, event, title: `T ${id}`, message: null, severity: null, org_id, org_slug: org_id === ORG_B ? 'acme-labs' : 'measureone',
-			realm_id: 'r-prod', realm_slug: 'prod-us', team: 'recon', run_id: 'run-1', phase: null, channel_id: null, original_event: null, at: Date.now() - 60_000,
-		});
-		const d = multi_org_overview();
-		d.inbox = { new_count: 0, capped: false, status: 'ok', latest: [
-			ev('fail', 'run.failed'), ev('done', 'run.completed'),
-			ev('off', 'daemon.offline'), ev('on', 'daemon.online'), ev('other-org', 'run.crashed', ORG_B),
-		] };
+	it('realm filter asks the BFF for that realm (exact counts), keeps it in the URL, and links its runs list', async () => {
+		const spy = respond(multi_org_overview());
+		render_page();
+		const select = await screen.findByTestId('filter-realm');
+		expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All', 'prod-us', 'staging']);
+		fireEvent.change(select, { target: { value: 'r-prod' } });
+		await waitFor(() => expect(overview_calls(spy)).toHaveLength(2));
+		expect(JSON.parse(String((overview_calls(spy)[1] as [string, RequestInit])[1].body))).toEqual({ realm_id: 'r-prod' });
+		expect(screen.getByTestId('where')).toHaveTextContent('realm=r-prod');
+		expect(screen.getByRole('link', { name: 'View all runs →' })).toHaveAttribute('href', '/o/measureone/realms/prod-us/runs');
+	});
+
+	it('says when there are more runs than shown', async () => {
+		const d = single_org_overview();
+		d.orgs[0] = { ...d.orgs[0], counts: counts({ running: 60, ended_24h: 90, completed_24h: 90 }) };
+		d.totals = { ...d.orgs[0].counts, orgs: 1, realms: 2 };
+		d.runs = Array.from({ length: 100 }, (_, i) => run({ run_id: `r${i}` }));
 		respond(d);
 		render_page();
-		const panel = await screen.findByTestId('needs-attention');
-		expect(within(panel).getAllByTestId(/^inbox-item-/).map((e) => e.dataset.testid)).toEqual(['inbox-item-fail', 'inbox-item-off']);
-		expect(within(panel).getByRole('link', { name: 'Open inbox →' })).toHaveAttribute('href', '/inbox?org=measureone');
+		expect(await screen.findByTestId('runs-capped')).toHaveTextContent('Showing 100 of 150');
 	});
 
-	it('Needs attention: says so when nothing went wrong', async () => {
-		respond(multi_org_overview());
+	it('empty: nothing running and nothing finished', async () => {
+		const d = single_org_overview();
+		d.orgs[0] = { ...d.orgs[0], counts: counts() };
+		d.totals = { ...counts(), orgs: 1, realms: 2 };
+		d.runs = [];
+		respond(d);
 		render_page();
-		expect(within(await screen.findByTestId('needs-attention')).getByText('Nothing has gone wrong recently.')).toBeInTheDocument();
+		expect(await screen.findByTestId('runs-empty')).toHaveTextContent('Nothing running and nothing finished in the last 24 hours.');
 	});
 
 	it('shows onboarding when the user has no realms', async () => {
-		respond({ orgs: [], totals: { awaiting_input: 0, active_runs: 0, failed_24h: 0, completed_24h: 0, daemons_online: 0, daemons_total: 0, orgs: 0, realms: 0 }, live_runs: [], partial: false });
+		respond({ orgs: [], totals: { ...counts(), orgs: 0, realms: 0 }, runs: [], runs_total: 0, partial: false });
 		render_page();
 		expect(await screen.findByText('You don’t have any realms yet')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'Create a realm' })).toHaveAttribute('href', '/realms');
 	});
 
-	it('partial data: the org that failed to load says so', async () => {
+	it('partial data: says the numbers cover only what loaded', async () => {
 		const d = multi_org_overview();
 		d.orgs[1] = { ...d.orgs[1], status: 'error', error: 'No access to org', realms: [] };
 		d.partial = true;
 		respond(d);
 		render_page('/home?org=acme-labs');
-		expect(await screen.findByTestId('org-error-acme-labs')).toHaveTextContent('No access to org');
+		expect(await screen.findByText(/Numbers below cover only what loaded/)).toBeInTheDocument();
 		expect(within(screen.getByTestId('sidebar-realms')).getByText('Couldn’t load Acme Labs')).toBeInTheDocument();
 	});
 
@@ -203,7 +230,7 @@ describe('Overview page', () => {
 		render_page();
 		expect(await screen.findByRole('alert')).toHaveTextContent('Core unreachable');
 		fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-		expect(await screen.findByRole('heading', { level: 1, name: /MeasureOne/ })).toBeInTheDocument();
+		expect(await screen.findByTestId('stat-running')).toBeInTheDocument();
 		expect(overview_calls(spy)).toHaveLength(2);
 	});
 
@@ -355,18 +382,5 @@ describe('Breadcrumb, account menu', () => {
 		expect(within(menu).getByRole('menuitem', { name: 'Security' })).toHaveAttribute('href', '/settings?tab=tokens');
 		fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
 		expect(auth.logout).toHaveBeenCalled();
-	});
-});
-
-describe('Stat strips', () => {
-	afterEach(() => vi.restoreAllMocks());
-	it('every tile has a colour strip, daemons reflect health', async () => {
-		respond(multi_org_overview());
-		render_page();
-		await screen.findByRole('heading', { level: 1 });
-		expect(screen.getByTestId('stat-Runs waiting')).toHaveAttribute('data-tone', 'attention');
-		expect(screen.getByTestId('stat-Running now')).toHaveAttribute('data-tone', 'run');
-		expect(screen.getByTestId('stat-Failed · 24h')).toHaveAttribute('data-tone', 'failed');
-		expect(screen.getByTestId('stat-Daemons')).toHaveAttribute('data-tone', 'warn'); // 5/6 online
 	});
 });

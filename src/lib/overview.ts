@@ -9,13 +9,13 @@ import { useAuthFetch } from '@/lib/auth_context';
 import { INBOX_SEEN_EVENT, read_inbox_seen, type Inbox_summary } from '@/lib/inbox';
 import type { Org_status } from '@/lib/admin';
 
+/** The dashboard's counts (PLAN-dashboard.md): live runs, and runs that ended in the last 24 hours by outcome. */
 export interface Overview_counts {
-	awaiting_input: number;
-	active_runs: number;
-	failed_24h: number;
+	running: number;
+	ended_24h: number;
 	completed_24h: number;
-	daemons_online: number;
-	daemons_total: number;
+	failed_24h: number;
+	cancelled_24h: number;
 }
 
 export interface Overview_realm {
@@ -62,27 +62,33 @@ export interface Overview_org {
 	realms: Overview_realm[];
 }
 
-export interface Overview_item {
-	kind: 'input' | 'run';
-	id: string;
+/** A run's status on the dashboard: live (running, or waiting for people), or how it ended. */
+export type Overview_run_status = 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
+
+/** One row of the dashboard's runs table. */
+export interface Overview_run {
+	run_id: string;
 	title: string;
 	org_id: string;
 	org_slug: string;
 	realm_id: string | null;
 	realm_slug: string | null;
-	run_id: string | null;
 	team: string | null;
+	status: Overview_run_status;
+	/** Where a live run is, or where a failed or cancelled one stopped. */
 	phase: string | null;
-	state: string | null;
-	at: number | null;
+	started_at: number | null;
+	/** null while live. */
+	ended_at: number | null;
 }
 
 export interface Overview_data {
 	orgs: Overview_org[];
 	totals: Overview_counts & { orgs: number; realms: number };
-	live_runs: Overview_item[];
-	/** Finished runs (completed / failed / cancelled), most recently ended first. Older BFFs omit it. */
-	recent_runs?: Overview_item[];
+	/** Live runs first (newest started), then runs that ended in the last 24 hours (newest ended); at most 100. */
+	runs: Overview_run[];
+	/** How many runs there are in all (live and ended in 24 hours). */
+	runs_total: number;
 	partial: boolean;
 	/** Bell summary (newest in-app notifications). Absent on older BFFs. */
 	inbox?: Inbox_summary;
@@ -119,9 +125,11 @@ function message_of(body: unknown, fallback: string): string {
 
 /**
  * Loads the overview and refreshes it in the background. A failed refresh
- * keeps the last good data on screen and exposes the error.
+ * keeps the last good data on screen and exposes the error. `realm_id` narrows the dashboard's counts and runs to one
+ * realm (the orgs and realms listed stay all of them).
  */
-export function use_overview(refresh_ms: number = OVERVIEW_REFRESH_MS) {
+export function use_overview(refresh_ms: number = OVERVIEW_REFRESH_MS, opts: { realm_id?: string | null } = {}) {
+	const realm_id = opts.realm_id ?? null;
 	const auth_fetch = useAuthFetch();
 	const [state, set_state] = useState<State>({ status: 'loading', data: null, error: null });
 	const last_good = useRef<Overview_data | null>(null);
@@ -129,7 +137,7 @@ export function use_overview(refresh_ms: number = OVERVIEW_REFRESH_MS) {
 	const load = useCallback(async () => {
 		try {
 			const seen = read_inbox_seen();
-			const res = await auth_fetch('/v1/overview/get', { method: 'POST', body: JSON.stringify(seen ? { inbox_seen_ms: seen } : {}) });
+			const res = await auth_fetch('/v1/overview/get', { method: 'POST', body: JSON.stringify({ ...(seen ? { inbox_seen_ms: seen } : {}), ...(realm_id ? { realm_id } : {}) }) });
 			const body = await res.json().catch(() => null);
 			if (!res.ok || !body?.ok) {
 				set_state({ status: 'error', data: last_good.current, error: message_of(body, 'Could not load your overview.') });
@@ -140,7 +148,7 @@ export function use_overview(refresh_ms: number = OVERVIEW_REFRESH_MS) {
 		} catch {
 			set_state({ status: 'error', data: last_good.current, error: 'Network error — check your connection.' });
 		}
-	}, [auth_fetch]);
+	}, [auth_fetch, realm_id]);
 
 	useEffect(() => {
 		void load();
@@ -168,29 +176,27 @@ export function scope_overview(data: Overview_data, org_id: string | null): Over
 	const orgs = data.orgs.filter((o) => o.id === org_id);
 	const ok = orgs.filter((o) => o.status === 'ok');
 	const c = ok[0]?.counts;
+	const counts: Overview_counts = {
+		running: c?.running ?? 0,
+		ended_24h: c?.ended_24h ?? 0,
+		completed_24h: c?.completed_24h ?? 0,
+		failed_24h: c?.failed_24h ?? 0,
+		cancelled_24h: c?.cancelled_24h ?? 0,
+	};
 	return {
 		orgs,
-		totals: {
-			awaiting_input: c?.awaiting_input ?? 0,
-			active_runs: c?.active_runs ?? 0,
-			failed_24h: c?.failed_24h ?? 0,
-			completed_24h: c?.completed_24h ?? 0,
-			daemons_online: c?.daemons_online ?? 0,
-			daemons_total: c?.daemons_total ?? 0,
-			orgs: orgs.length,
-			realms: ok.reduce((n, o) => n + o.realms.length, 0),
-		},
-		live_runs: data.live_runs.filter((i) => i.org_id === org_id),
-		recent_runs: (data.recent_runs ?? []).filter((i) => i.org_id === org_id),
+		totals: { ...counts, orgs: orgs.length, realms: ok.reduce((n, o) => n + o.realms.length, 0) },
+		runs: data.runs.filter((r) => r.org_id === org_id),
+		runs_total: counts.running + counts.ended_24h,
 		inbox: data.inbox,
 		partial: orgs.some((o) => o.status === 'error'),
 	};
 }
 
-/** In-app link for an overview item. */
-export function item_href(item: Overview_item): string {
-	const run_id = encodeURIComponent(item.run_id ?? item.id);
-	if (item.realm_slug) return `/o/${item.org_slug}/realms/${item.realm_slug}/runs/${run_id}`;
+/** In-app link to a run on the dashboard. */
+export function run_href(run: Pick<Overview_run, 'run_id' | 'org_slug' | 'realm_slug'>): string {
+	const run_id = encodeURIComponent(run.run_id);
+	if (run.realm_slug) return `/o/${run.org_slug}/realms/${run.realm_slug}/runs/${run_id}`;
 	return `/runs/${run_id}`;
 }
 
