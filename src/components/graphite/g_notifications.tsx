@@ -148,9 +148,12 @@ export function Notifications_panel({ org_id, realm, view = 'events' }: { org_id
 
 	/** One action = one BFF call (removals first, then the channels to add or switch). */
 	async function write(w: Write, done: string) {
+		// Send only lists with something in them: the BFF refuses an empty `items` or `remove`.
+		const body = Object.fromEntries(Object.entries(w).filter(([, v]) => !(Array.isArray(v) && v.length === 0)));
+		if (!('events' in body) && !('items' in body) && !('remove' in body)) return;
 		set_busy(true);
 		set_msg(null);
-		const res = await post('/v1/notification_center/set_rules', { ...(realm ? { realm_id: realm.id } : { org_id }), ...w });
+		const res = await post('/v1/notification_center/set_rules', { ...(realm ? { realm_id: realm.id } : { org_id }), ...body });
 		set_busy(false);
 		if (!res.ok) { set_msg({ tone: 'bad', text: res.error }); return; }
 		const failed = (res.data as { failed?: Array<{ event: string; error: string }> } | null)?.failed ?? [];

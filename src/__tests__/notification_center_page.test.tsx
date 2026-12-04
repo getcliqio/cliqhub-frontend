@@ -86,6 +86,11 @@ function route_fetch(data: () => Notification_center_data = center, write: (u: s
 		if (u === '/v1/getting_started/get') return gs_response(u)!;
 		calls.push({ url: u, body });
 		if (u === '/v1/notification_center/get') return new Response(JSON.stringify({ ok: true, data: data() }));
+		// Like the BFF: `items` and `remove`, when given, may not be empty.
+		if (u === '/v1/notification_center/set_rules') {
+			const empty = (['items', 'remove'] as const).find((k) => Array.isArray(body[k]) && body[k].length === 0);
+			if (empty) return new Response(JSON.stringify({ ok: false, error: { code: 'invalid_params', message: `${empty}: Array must contain at least 1 element(s)` } }), { status: 422 });
+		}
 		const w = write(u) ?? { body: { ok: true, data: u.endsWith('/test') ? { delivered: 1, errors: [] } : u.endsWith('/set_rules') ? { saved: [], failed: [], removed: [] } : {} } };
 		return new Response(JSON.stringify(w.body), { status: w.status ?? 200 });
 	});
@@ -172,7 +177,7 @@ describe('Org › Notifications › Events', () => {
 		expect(within(drawer).getByTestId('send-changes')).toHaveTextContent('2 to add');
 		expect(within(within(drawer).getByTestId('send-people')).getByRole('button', { name: 'Show more (2)' })).toBeTruthy();
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
-		await waitFor(() => expect(writes(calls)).toContainEqual({ org_id: ORG_A, items: [{ event: 'run.started', channel_id: 'ch-runs' }, { event: 'run.started', channel_id: 'pc-elan' }], remove: [] }));
+		await waitFor(() => expect(writes(calls)).toContainEqual({ org_id: ORG_A, items: [{ event: 'run.started', channel_id: 'ch-runs' }, { event: 'run.started', channel_id: 'pc-elan' }] }));
 	});
 
 	it('Edit: what an event goes to starts ticked — untick it to remove it (the seeded default too)', async () => {
@@ -185,7 +190,7 @@ describe('Org › Notifications › Events', () => {
 		fireEvent.click(eng);
 		expect(within(drawer).getByTestId('send-changes')).toHaveTextContent('1 to remove');
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
-		await waitFor(() => expect(writes(calls)).toContainEqual({ org_id: ORG_A, items: [], remove: ['o-failed'] }));
+		await waitFor(() => expect(writes(calls)).toContainEqual({ org_id: ORG_A, remove: ['o-failed'] }));
 	});
 
 	it('a fixed event is locked: no ✕, no switch to change, no + channel', async () => {
@@ -249,13 +254,13 @@ describe('Realm › Notifications › Events — the org\'s channels and the rea
 		render_panel(true);
 		const dmn = await screen.findByTestId('event-daemon.offline');
 		fireEvent.click(within(dmn).getByRole('switch'));
-		await waitFor(() => expect(writes(calls)).toContainEqual({ realm_id: 'r-prod', items: [{ event: 'daemon.offline', channel_id: 'ch-prod', enabled: true }], remove: [] }));
+		await waitFor(() => expect(writes(calls)).toContainEqual({ realm_id: 'r-prod', items: [{ event: 'daemon.offline', channel_id: 'ch-prod', enabled: true }] }));
 		fireEvent.click(within(row('event-run.started')).getByRole('button', { name: 'Edit where Run started goes' }));
 		const drawer = screen.getByRole('dialog', { name: 'Run started goes to…' });
 		await waitFor(() => expect(calls.find((c) => c.url === '/v1/orgs/get_reviewable_targets')?.body).toMatchObject({ org_id: ORG_A, realm_id: 'r-prod' }));
 		fireEvent.click(await within(drawer).findByRole('option', { name: /#eng-alerts/ }));
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
-		await waitFor(() => expect(writes(calls)).toContainEqual({ realm_id: 'r-prod', items: [{ event: 'run.started', channel_id: 'ch-eng' }], remove: [] }));
+		await waitFor(() => expect(writes(calls)).toContainEqual({ realm_id: 'r-prod', items: [{ event: 'run.started', channel_id: 'ch-eng' }] }));
 	});
 
 	it('a failed write says why and keeps the list', async () => {
@@ -389,7 +394,7 @@ describe('Notifications — channels', () => {
 		expect(calls.find((c) => c.url === '/v1/notification_channels/create')?.body).toEqual({ name: 'Oncall', realm_id: 'r-prod', destinations: [{ type: 'cliqhub' }] });
 		expect(within(drawer).getByTestId('send-changes')).toHaveTextContent('1 to add');
 		fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
-		await waitFor(() => expect(writes(calls)).toContainEqual({ realm_id: 'r-prod', items: [{ event: 'run.started', channel_id: 'ch-new' }], remove: [] }));
+		await waitFor(() => expect(writes(calls)).toContainEqual({ realm_id: 'r-prod', items: [{ event: 'run.started', channel_id: 'ch-new' }] }));
 	});
 
 	it('a channel\'s details: add a destination and remove one, each saved (the BFF fills in the rest of the list)', async () => {
