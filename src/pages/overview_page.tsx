@@ -329,14 +329,13 @@ function Run_row({ run, now, org }: { run: Overview_run; now: number; org?: Over
 	return (
 		<tr className="cursor-pointer border-b border-[var(--g-line-2)] last:border-b-0 hover:bg-[var(--g-soft)]" onClick={go} data-testid={`run-${run.run_id}`}>
 			<td className="w-[22px] pl-4 pr-0 align-middle">
-				{/* A running run's dot fades in and out (still for people who ask for less motion); a waiting one's holds. */}
+				{/* A live run's dot (waiting ones too) fades in and out — still for people who ask for less motion. */}
 				{LIVE.has(run.status) ? (
 					<span
-						aria-label={run.status === 'running' ? 'Running' : 'Live, waiting'}
+						aria-label={run.status === 'running' ? 'Running' : 'Running, waiting'}
 						role="img"
-						className={`block h-2 w-2 rounded-full bg-[var(--g-ok)] shadow-[0_0_0_3px_var(--g-ok-soft)] ${run.status === 'running' ? 'motion-safe:animate-pulse' : ''}`}
+						className="block h-2 w-2 rounded-full bg-[var(--g-ok)] shadow-[0_0_0_3px_var(--g-ok-soft)] motion-safe:animate-pulse"
 						data-testid="live-dot"
-						data-pulse={run.status === 'running' ? 'true' : 'false'}
 					/>
 				) : null}
 			</td>

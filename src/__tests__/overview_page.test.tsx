@@ -113,8 +113,9 @@ describe('Overview page', () => {
 		expect(within(screen.getByTestId('run-run-1850')).getByTestId('status-waiting')).toHaveTextContent('⏸waiting');
 		// A green dot on the left marks live runs; the status is the last column.
 		expect(within(live).getByTestId('live-dot')).toBeInTheDocument();
-		expect(within(live).getByTestId('live-dot')).toHaveAttribute('data-pulse', 'true');
-		expect(within(screen.getByTestId('run-run-1850')).getByTestId('live-dot')).toHaveAttribute('data-pulse', 'false');
+		// Running and waiting runs both get the fading dot.
+		expect(within(live).getByTestId('live-dot')).toHaveClass('motion-safe:animate-pulse');
+		expect(within(screen.getByTestId('run-run-1850')).getByTestId('live-dot')).toHaveClass('motion-safe:animate-pulse');
 		expect(within(screen.getByTestId('run-run-1801')).queryByTestId('live-dot')).toBeNull();
 		const cells = live.querySelectorAll('td');
 		expect(cells[cells.length - 1]).toContainElement(within(live).getByTestId('status-running'));
