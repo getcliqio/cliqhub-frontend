@@ -20,7 +20,7 @@ import { Lock, Plus } from 'lucide-react';
 import { useAuth } from '@/lib/auth_context';
 import { use_overview } from '@/lib/overview';
 import { use_bff_read } from '@/lib/use_bff_read';
-import { ago, handle, login_name, person_name, type Org_detail, type Org_member, type Org_role } from '@/lib/admin';
+import { ago, handle, login_name, person_name, type Org_detail, type Org_member, type Org_role, type Org_scope } from '@/lib/admin';
 import { day_month, role_label, type Invite_row } from '@/lib/invites';
 import { Graphite_shell } from '@/components/graphite/graphite_shell';
 import { Avatar, Banner, Chips, Empty_row, Pill, TABLE_WRAP, TH, TR } from '@/components/graphite/g_admin';
@@ -67,6 +67,54 @@ export function group_permissions(all: string[]): Array<{ label: string; perms: 
 
 function role_of(org: Org_detail, m: Org_member): Org_role | null {
 	return org.roles.find((r) => r.id === m.role_id) ?? org.roles.find((r) => r.slug === m.role) ?? null;
+}
+
+/** Owners and admins are members of every scope of the org (PLAN-team-visibility §3.1). */
+function sees_all_scopes(org: Org_detail, m: Org_member): boolean {
+	const slug = role_of(org, m)?.slug ?? m.role;
+	return slug === 'owner' || slug === 'admin';
+}
+
+const in_scope = (s: Org_scope, user_id: string) => (s.member_ids ?? []).includes(user_id);
+
+/** The access call for one person on one scope, and what it says when it works. */
+function scope_access_call(org: Org_detail, m: Org_member, s: Org_scope, give: boolean): [string, Record<string, unknown>, string] {
+	const who = handle(m.username);
+	return give
+		? ['/v1/orgs/assign_scope_member', { org_id: org.id, scope_id: s.id, user_id: m.user_id }, `${who} can see @${s.slug}’s private teams.`]
+		: ['/v1/orgs/unassign_scope_member', { org_id: org.id, scope_id: s.id, user_id: m.user_id }, `${who} no longer sees @${s.slug}’s private teams.`];
+}
+
+/** A member's scopes on the Members page: every scope for owners and admins; else the ones assigned, as toggles for managers. */
+function Member_scopes({ org, m, can_edit, busy, run }: {
+	org: Org_detail; m: Org_member; can_edit: boolean; busy: boolean;
+	run: (path: string, body: Record<string, unknown>, ok: string) => Promise<boolean>;
+}) {
+	if (m.status !== 'active') return <span className="text-[var(--g-ink-4)]">—</span>;
+	if (sees_all_scopes(org, m)) return <span className="text-[12.5px] text-[var(--g-ink-3)]" title="Owners and admins see every scope’s private teams">All scopes</span>;
+	if (!can_edit) {
+		const mine = org.scopes.filter((s) => in_scope(s, m.user_id));
+		return mine.length
+			? <span className="inline-flex flex-wrap gap-1.5">{mine.map((s) => <span key={s.id} className="g-mono text-[12px]">@{s.slug}</span>)}</span>
+			: <span className="text-[12.5px] text-[var(--g-ink-3)]">None</span>;
+	}
+	const who = handle(m.username);
+	return (
+		<span className="inline-flex flex-wrap gap-1.5">
+			{org.scopes.map((s) => {
+				const on = in_scope(s, m.user_id);
+				return (
+					<button key={s.id} type="button" disabled={busy} aria-pressed={on}
+						aria-label={on ? `Remove ${who} from @${s.slug}` : `Give ${who} @${s.slug}`}
+						title={on ? `Sees @${s.slug}’s private teams — click to remove` : `Doesn’t see @${s.slug}’s private teams — click to give access`}
+						onClick={() => void run(...scope_access_call(org, m, s, !on))}
+						className={`g-mono rounded-md border px-1.5 py-0.5 text-[12px] ${on ? 'border-[var(--g-acc)] text-[var(--g-acc)]' : 'border-dashed border-[var(--g-line-strong)] text-[var(--g-ink-3)] hover:text-[var(--g-ink)]'}`}>
+						@{s.slug}
+					</button>
+				);
+			})}
+		</span>
+	);
 }
 
 function Members({ data, can_manage, can_invite_owner, reload }: { data: Org_page_data; can_manage: boolean; can_invite_owner: boolean; reload: () => Promise<void> }) {
@@ -121,9 +169,9 @@ function Members({ data, can_manage, can_invite_owner, reload }: { data: Org_pag
 			{can_manage ? <Org_invite_form invite={invite} can_invite_owner={can_invite_owner} /> : null}
 			<div className={TABLE_WRAP}>
 				<table className="w-full text-[13px]">
-					<thead><tr className="border-b border-[var(--g-line)]"><Sort_th sort={msort} k="member" className={TH}>Member</Sort_th><Sort_th sort={msort} k="role" className={TH}>Role</Sort_th><th className={TH}>Status</th><th className={TH} /></tr></thead>
+					<thead><tr className="border-b border-[var(--g-line)]"><Sort_th sort={msort} k="member" className={TH}>Member</Sort_th><Sort_th sort={msort} k="role" className={TH}>Role</Sort_th><th className={TH}>Scopes</th><th className={TH}>Status</th><th className={TH} /></tr></thead>
 					<tbody>
-						{!rows.length && !shown_invites.length ? <Empty_row cols={4}>{filter === 'pending' ? 'No pending invites.' : 'No members match.'}</Empty_row> : null}
+						{!rows.length && !shown_invites.length ? <Empty_row cols={5}>{filter === 'pending' ? 'No pending invites.' : 'No members match.'}</Empty_row> : null}
 						{rows.map((m) => {
 							const r = role_of(org, m);
 							const me = m.user_id === user?.id;
@@ -141,6 +189,7 @@ function Members({ data, can_manage, can_invite_owner, reload }: { data: Org_pag
 											</select>
 										) : <span className="text-[var(--g-ink-2)]">{r?.name ?? m.role}</span>}
 									</td>
+									<td className="px-4 py-2"><Member_scopes org={org} m={m} can_edit={can_manage && live} busy={busy} run={run} /></td>
 									<td className="px-4"><Member_status_pill status={m.status} /></td>
 									<td className="px-4 text-right">
 										{can_manage && !me && live ? (removing === m.user_id
@@ -154,6 +203,7 @@ function Members({ data, can_manage, can_invite_owner, reload }: { data: Org_pag
 							<tr key={i.invite_id} className={`${TR} bg-[rgba(255,178,36,.04)]`} data-testid={`invite-${i.email}`}>
 								<td className="px-4 py-2.5"><div className="flex items-center gap-2.5"><span aria-hidden className="grid h-7 w-7 place-items-center rounded-full border border-dashed border-[var(--g-line)] text-[var(--g-ink-3)]">✉</span><div><b>{i.email}</b><div className="text-[12px] text-[var(--g-ink-3)]">Invited{i.inviter ? ` by ${i.inviter.display_name}` : ''}{i.last_sent_at ? ` · sent ${ago(i.last_sent_at)} ago` : ''}{i.send_count > 1 ? ` (${i.send_count}×)` : ''} · expires {day_month(i.expires_at)}</div></div></div></td>
 								<td className="px-4 text-[var(--g-ink-2)]">{role_label(i.role)}</td>
+								<td className="px-4 text-[var(--g-ink-4)]">—</td>
 								<td className="px-4"><Member_status_pill status="pending" /></td>
 								<td className="px-4 text-right">{can_manage ? (
 									<span className="inline-flex gap-2">
@@ -296,7 +346,8 @@ function Scopes({ data, can_manage, reload }: { data: Org_page_data; can_manage:
 		if (r.ok) await reload();
 		return r.ok;
 	}
-	const non_admins = org.members.filter((m) => m.status === 'active' && !['owner', 'admin'].includes(role_of(org, m)?.slug ?? m.role));
+	// The whole org, owners and admins first (they always have access).
+	const people = org.members.filter((m) => m.status === 'active').sort((a, b) => Number(sees_all_scopes(org, b)) - Number(sees_all_scopes(org, a)));
 	const ssort = use_table_sort({ keys: ['scope', 'members', 'teams'], mode: 'client', param: 'scopes', first_dir: { members: 'desc', teams: 'desc' } });
 	const scopes = sort_rows(org.scopes, ssort, { scope: (x) => x.slug, members: (x) => x.member_count, teams: (x) => x.team_count });
 	return (
@@ -333,13 +384,21 @@ function Scopes({ data, can_manage, reload }: { data: Org_page_data; can_manage:
 								</tr>
 							)}>
 								<tr className={TR}><td colSpan={5} className="bg-[var(--g-bg)] px-4 py-3">
-									{!can_manage ? <p className="text-[12.5px] text-[var(--g-ink-3)]">Only owners and admins manage scope access.</p> : !non_admins.length ? <p className="text-[12.5px] text-[var(--g-ink-3)]">Everyone here is an owner or admin, so they can already publish to @{s.slug}.</p> : (
-										<ul className="flex flex-col gap-1.5">{non_admins.map((m) => (
-											<li key={m.user_id} className="flex items-center gap-2 text-[12.5px]"><span className="g-mono">{handle(m.username)}</span>
-												<span className="ml-auto flex gap-2"><button type="button" disabled={busy} onClick={() => void run('/v1/orgs/assign_scope_member', { scope_id: s.id, user_id: m.user_id }, `${handle(m.username)} can publish to @${s.slug}.`)} className={G_BTN}>Give access</button><button type="button" disabled={busy} onClick={() => void run('/v1/orgs/unassign_scope_member', { scope_id: s.id, user_id: m.user_id }, `${handle(m.username)} no longer publishes to @${s.slug}.`)} className={G_BTN}>Remove access</button></span>
+									<ul className="flex flex-col gap-1.5">{people.map((m) => {
+										const always = sees_all_scopes(org, m);
+										const on = in_scope(s, m.user_id);
+										return (
+											<li key={m.user_id} className="flex items-center gap-2 text-[12.5px]" data-testid={`scope-access-${s.id}-${m.user_id}`}>
+												<span className="g-mono">{handle(m.username)}</span>
+												{always
+													? <span className="ml-auto text-[var(--g-ink-3)]">{role_of(org, m)?.name ?? m.role} · always has access</span>
+													: <>
+														<span className={on ? 'text-[var(--g-ok)]' : 'text-[var(--g-ink-3)]'}>{on ? 'Has access' : 'No access'}</span>
+														{can_manage ? <span className="ml-auto"><button type="button" disabled={busy} onClick={() => void run(...scope_access_call(org, m, s, !on))} className={G_BTN}>{on ? 'Remove access' : 'Give access'}</button></span> : null}
+													</>}
 											</li>
-										))}</ul>
-									)}
+										);
+									})}</ul>
 								</td></tr>
 							</FragmentScope>
 						))}

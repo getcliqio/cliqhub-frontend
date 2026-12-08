@@ -30,7 +30,7 @@ function org_data(my_role = 'owner', over: Record<string, unknown> = {}) {
 				{ user_id: 'u3', username: 'gone', display_name: 'Gone Person', email: 'g@x.com', role: 'member', role_id: 'ro-member', status: 'deleted', invited_at: null, joined_at: '2025-01-01T00:00:00Z', deleted_at: '2026-09-01T00:00:00Z' },
 				{ user_id: 'u4', username: null, display_name: '', email: 'new@x.com', role: 'member', role_id: 'ro-member', status: 'pending', invited_at: '2026-10-01T00:00:00Z', joined_at: null, deleted_at: null },
 			],
-			scopes: [{ id: 's1', slug: 'measureone', display_name: 'MeasureOne', visibility: 'private', member_count: 2, team_count: 3 }, { id: 's2', slug: 'm1-data', display_name: 'm1-data', visibility: 'public', member_count: 0, team_count: 0 }],
+			scopes: [{ id: 's1', slug: 'measureone', display_name: 'MeasureOne', visibility: 'private', member_count: 1, team_count: 3, member_ids: ['u2'] }, { id: 's2', slug: 'm1-data', display_name: 'm1-data', visibility: 'public', member_count: 0, team_count: 0, member_ids: [] }],
 			roles: ROLES,
 			pending_owner_invite: null,
 			available_permissions: ['realms.create', 'teams.run'],
@@ -292,6 +292,49 @@ describe('Organization page', () => {
 		fireEvent.click(within(s2).getByRole('button', { name: '@m1-data' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Give access' }));
 		await waitFor(() => expect(calls.find((c) => c.url === '/v1/orgs/assign_scope_member')?.body).toEqual({ org_id: 'o1', scope_id: 's2', user_id: 'u2' }));
+	});
+
+	it('scopes: an expanded scope lists the whole org — owners and admins always, others with one button for their state', async () => {
+		const calls = route_fetch({ '/v1/org_page/get': () => ({ ok: true, data: org_data() }) });
+		open_org('/orgs/o1?tab=scopes');
+		fireEvent.click(within(await screen.findByTestId('scope-measureone')).getByRole('button', { name: '@measureone' }));
+		const owner = await screen.findByTestId('scope-access-s1-u1');
+		expect(within(owner).getByText(/Owner · always/)).toBeInTheDocument();
+		expect(within(owner).queryByRole('button')).toBeNull();
+		const maya = screen.getByTestId('scope-access-s1-u2');
+		expect(within(maya).getByText('Has access')).toBeInTheDocument();
+		expect(within(maya).queryByRole('button', { name: 'Give access' })).toBeNull();
+		fireEvent.click(within(maya).getByRole('button', { name: 'Remove access' }));
+		await waitFor(() => expect(calls.find((c) => c.url === '/v1/orgs/unassign_scope_member')?.body).toEqual({ org_id: 'o1', scope_id: 's1', user_id: 'u2' }));
+		expect(await screen.findByText('@maya no longer sees @measureone’s private teams.')).toBeInTheDocument();
+		// Former and pending members aren't listed.
+		expect(screen.queryByTestId('scope-access-s1-u3')).toBeNull();
+		expect(screen.queryByTestId('scope-access-s1-u4')).toBeNull();
+	});
+
+	it('members: a Scopes column — owners and admins have every scope; others toggle each scope', async () => {
+		const calls = route_fetch({ '/v1/org_page/get': () => ({ ok: true, data: org_data() }) });
+		open_org();
+		const sapan = await screen.findByTestId('member-sapan');
+		expect(within(sapan).getByText('All scopes')).toBeInTheDocument();
+		const maya = screen.getByTestId('member-maya');
+		const has = within(maya).getByRole('button', { name: 'Remove @maya from @measureone' });
+		expect(has).toHaveAttribute('aria-pressed', 'true');
+		const lacks = within(maya).getByRole('button', { name: 'Give @maya @m1-data' });
+		expect(lacks).toHaveAttribute('aria-pressed', 'false');
+		fireEvent.click(lacks);
+		await waitFor(() => expect(calls.find((c) => c.url === '/v1/orgs/assign_scope_member')?.body).toEqual({ org_id: 'o1', scope_id: 's2', user_id: 'u2' }));
+		fireEvent.click(within(screen.getByTestId('member-maya')).getByRole('button', { name: 'Remove @maya from @measureone' }));
+		await waitFor(() => expect(calls.find((c) => c.url === '/v1/orgs/unassign_scope_member')?.body).toEqual({ org_id: 'o1', scope_id: 's1', user_id: 'u2' }));
+	});
+
+	it('members: without manage rights the Scopes column is read-only', async () => {
+		route_fetch({ '/v1/org_page/get': () => ({ ok: true, data: org_data('member') }) });
+		open_org();
+		const maya = await screen.findByTestId('member-maya');
+		expect(within(maya).getByText('@measureone')).toBeInTheDocument();
+		expect(within(maya).queryByText('@m1-data')).toBeNull();
+		expect(within(maya).queryByRole('button', { name: /@measureone/ })).toBeNull();
 	});
 
 	it('members see a read-only view', async () => {

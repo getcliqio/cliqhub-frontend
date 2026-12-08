@@ -159,7 +159,7 @@ export interface Org_role {
 }
 
 /** A publishing scope of an org, with counts. */
-export interface Org_scope { id: string; slug: string; display_name: string; member_count: number; team_count: number }
+export interface Org_scope { id: string; slug: string; display_name: string; member_count: number; team_count: number; /** Who is assigned (owners and admins see every scope without being listed). */ member_ids?: string[] }
 
 /** `orgs/get_by_id` (also `org_page/get`'s `org`). */
 export interface Org_detail {
