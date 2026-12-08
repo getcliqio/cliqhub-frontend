@@ -18,7 +18,7 @@
  */
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Code, Download, FileDown, GitFork, Pencil, Play, Route } from 'lucide-react';
+import { CalendarClock, Code, Download, FileDown, GitFork, Pencil, Play, Route } from 'lucide-react';
 import { useAuth, useAuthFetch } from '@/lib/auth_context';
 import { relative_time, use_overview } from '@/lib/overview';
 import { api_message, use_bff_read } from '@/lib/use_bff_read';
@@ -255,6 +255,8 @@ export function Component() {
 	const [mode, set_mode_state] = useState<Workflow_mode>(() => (search.get('tab') === 'files' ? 'yaml' : read_mode()));
 	const [install_open, set_install_open] = useState(false);
 	const [run_open, set_run_open] = useState(false);
+	/** "Schedule…" (PLAN-scheduled-runs.md): the run dialog in schedule mode. */
+	const [schedule_open, set_schedule_open] = useState(false);
 	/** The Change version drawer (in a realm). */
 	const [versioning, set_versioning] = useState(false);
 	/** The Details drawer (full description, use when / not for, sub-teams). */
@@ -471,7 +473,10 @@ export function Component() {
 			</div>
 			{/* In a realm a team can only be run (and viewed): no Fork, Download, Edit or Install. */}
 			{in_realm && team?.scope && sidebar_realm ? (
-				<button type="button" disabled={!runnable.ok} title={runnable.reason ?? undefined} onClick={() => set_run_open(true)} className={PRIMARY}><Play aria-hidden className="h-3.5 w-3.5" />Run…</button>
+				<div className="flex shrink-0 items-center gap-1.5">
+					<button type="button" disabled={!runnable.ok} title={runnable.reason ?? 'Run it on a schedule in this realm'} onClick={() => set_schedule_open(true)} className={`${ROW_ACTION_CLS} inline-flex items-center gap-1.5`}><CalendarClock aria-hidden className="h-3.5 w-3.5" />Schedule…</button>
+					<button type="button" disabled={!runnable.ok} title={runnable.reason ?? undefined} onClick={() => set_run_open(true)} className={PRIMARY}><Play aria-hidden className="h-3.5 w-3.5" />Run…</button>
+				</div>
 			) : null}
 			{in_realm ? null : <div className="relative flex shrink-0 items-center gap-1.5">
 				{team ? <button type="button" disabled={busy !== null || forking !== null} onClick={() => set_forking({ busy: false, error: null })} className={`${ROW_ACTION_CLS} inline-flex items-center gap-1.5`} title="Copy this version into a scope of yours and open the copy"><GitFork aria-hidden className="h-3.5 w-3.5" />Fork</button> : null}
@@ -751,6 +756,7 @@ export function Component() {
 								<div className="flex min-w-0 flex-col gap-3.5">{workflow}{in_realm ? null : used_by_card}{in_realm ? null : versions_card}{in_realm ? realm_danger : danger}</div>
 								</div>
 								{run_open && team?.scope && sidebar_realm ? <Run_in_realm_dialog scope={team.scope} slug={team.name} realm={{ id: sidebar_realm.id, slug: sidebar_realm.slug, name: sidebar_realm.name, org_id: sidebar_realm.org_id }} on_close={() => set_run_open(false)} /> : null}
+								{schedule_open && team?.scope && sidebar_realm ? <Run_in_realm_dialog scope={team.scope} slug={team.name} realm={{ id: sidebar_realm.id, slug: sidebar_realm.slug, name: sidebar_realm.name, org_id: sidebar_realm.org_id }} schedule={{ on_saved: () => navigate(`/o/${encodeURIComponent(sidebar_realm.org_slug)}/realms/${encodeURIComponent(sidebar_realm.slug)}/schedules`) }} on_close={() => set_schedule_open(false)} /> : null}
 								{versioning && team?.scope && sidebar_realm ? (
 									<Version_drawer
 										realm_id={sidebar_realm.id}

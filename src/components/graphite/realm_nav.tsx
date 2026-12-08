@@ -1,6 +1,6 @@
 /**
  * Every page inside a realm sits in the realm layout (components/graphite/realm_header.tsx): the
- * realm's header, its left nav (Teams · Runs · Daemons · Settings, with signals) and the page beside
+ * realm's header, its left nav (Teams · Runs · Schedules · Daemons · Settings, with signals) and the page beside
  * it. Older deep links (settings/a2a, channels…) redirect to these sections.
  */
 import type { ReactNode } from 'react';

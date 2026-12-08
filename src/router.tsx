@@ -172,6 +172,11 @@ export const router = createBrowserRouter([
             lazy: lazy_route(() => import('@/pages/realm/realm_runs_page')),
           },
           {
+            // Realm schedules (PLAN-scheduled-runs.md).
+            path: 'o/:org/realms/:slug/schedules',
+            lazy: lazy_route(() => import('@/pages/realm/realm_schedules_page')),
+          },
+          {
             // Realm teams (BFF-paged, coverage + updates).
             path: 'o/:org/realms/:slug/teams',
             lazy: lazy_route(() => import('@/pages/realm/realm_teams_graphite_page')),

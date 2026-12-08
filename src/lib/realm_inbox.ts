@@ -171,6 +171,8 @@ export interface Run_row {
 	origin?: string | null;
 	/** The person who started it (Core API 8+; absent from older Cores). */
 	started_by?: { id: string; username: string | null; display_name: string | null } | null;
+	/** The schedule that started it (PLAN-scheduled-runs.md); its runs start as the schedule's owner (`started_by`). */
+	schedule?: { id: string; name: string | null } | null;
 	/** Each time a gate sent a phase back, oldest first (Core API 7+). */
 	route_backs?: Run_route_back[] | null;
 	/** Team version at the time of the run. */

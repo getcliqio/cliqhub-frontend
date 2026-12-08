@@ -91,10 +91,10 @@ function Details_panel({ realm_id, name, description, on_close, on_saved }: { re
 /** Last summary per realm, so the header doesn't flash empty between realm pages. */
 const LAST = new Map<string, Realm_inbox_data>();
 
-type Section = 'teams' | 'runs' | 'daemons' | 'agents' | 'notifications' | 'settings';
+type Section = 'teams' | 'runs' | 'schedules' | 'daemons' | 'agents' | 'notifications' | 'settings';
 /** Which section a realm path belongs to. */
 const SECTION_OF: Record<string, Section> = {
-	teams: 'teams', runs: 'runs', settings: 'settings', agents: 'agents', notifications: 'notifications', daemons: 'daemons', workspaces: 'daemons',
+	teams: 'teams', runs: 'runs', schedules: 'schedules', settings: 'settings', agents: 'agents', notifications: 'notifications', daemons: 'daemons', workspaces: 'daemons',
 };
 
 function Attention({ count, title }: { count: boolean; title: string }) {
@@ -170,6 +170,7 @@ export function Realm_header({ org_slug, slug, realm = null, item = null, childr
 					{nested('teams')}
 					<Link to={`${base}/runs`} aria-current={current === 'runs' && !item ? 'page' : undefined} className={link(current === 'runs' && !item)} data-testid="go-runs">Runs{need_you + failed > 0 ? <Attention count title={[need_you ? `${need_you} need${need_you === 1 ? 's' : ''} you` : null, failed ? `${failed} failed in the last 24h` : null].filter(Boolean).join(' · ')} /> : running > 0 ? <Dot tone="ok" title={`${running} running`} /> : null}</Link>
 					{nested('runs')}
+					<Link to={`${base}/schedules`} aria-current={current === 'schedules' ? 'page' : undefined} className={link(current === 'schedules')} data-testid="go-schedules">Schedules</Link>
 					<Link to={`${base}/daemons`} aria-current={current === 'daemons' && !item ? 'page' : undefined} className={link(current === 'daemons' && !item)} data-testid="go-daemons">Daemons{online === null ? null : online > 0 ? <Dot tone="ok" title={`${online} online`} /> : <Dot tone="off" title="No daemon online" />}</Link>
 					{nested('daemons')}
 					<Link to={`${base}/agents`} aria-current={current === 'agents' && !item ? 'page' : undefined} className={link(current === 'agents' && !item)} data-testid="go-agents">Agents<Attention count={missing > 0} title={`${missing} team${missing === 1 ? ' is' : 's are'} missing agent config`} /></Link>

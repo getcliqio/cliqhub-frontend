@@ -103,11 +103,11 @@ describe('Realm layout', () => {
 		expect(screen.getByText('page')).toBeInTheDocument();
 	});
 
-	it('left nav, in order: Teams, Runs, Daemons, Agents, Notifications, Settings — signals, never counts', async () => {
+	it('left nav, in order: Teams, Runs, Schedules, Daemons, Agents, Notifications, Settings — signals, never counts', async () => {
 		route_fetch(inbox());
 		render_layout();
 		await screen.findByRole('heading', { name: 'Prod US' });
-		expect(within(nav()).getAllByRole('link').map((l) => l.getAttribute('data-testid'))).toEqual(['go-teams', 'go-runs', 'go-daemons', 'go-agents', 'go-notifications', 'go-settings']);
+		expect(within(nav()).getAllByRole('link').map((l) => l.getAttribute('data-testid'))).toEqual(['go-teams', 'go-runs', 'go-schedules', 'go-daemons', 'go-agents', 'go-notifications', 'go-settings']);
 		// A team is missing agent config; a run failed; daemons are online. (What needs you is in getHugs.)
 		expect(within(screen.getByTestId('go-teams')).getByTestId('nav-attention')).toHaveAccessibleName('1 team is missing agent config');
 		expect(within(screen.getByTestId('go-runs')).getByTestId('nav-attention')).toHaveAccessibleName('1 failed in the last 24h');
@@ -158,7 +158,7 @@ describe('Realm layout', () => {
 		route_fetch(inbox());
 		const slug = render_layout('/o/measureone/realms/prod-us/settings?section=a2a');
 		await screen.findByRole('heading', { name: 'Prod US' });
-		expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Teams!', 'Runs!', 'Daemons', 'Agents!', 'Notifications', 'Settings']);
+		expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Teams!', 'Runs!', 'Schedules', 'Daemons', 'Agents!', 'Notifications', 'Settings']);
 		expect(screen.getByTestId('go-settings')).toHaveAttribute('aria-current', 'page');
 		expect(screen.getByTestId('go-notifications')).not.toHaveAttribute('aria-current');
 		expect(screen.getByTestId('go-agents')).toHaveAttribute('href', `/o/measureone/realms/${slug}/agents`);

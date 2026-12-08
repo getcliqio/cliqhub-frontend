@@ -3,6 +3,8 @@ import { useOrgFetch } from '@/lib/org_context';
 import { parse_run_inputs_text } from '@/lib/realm_teams_coverage';
 import { ChannelUserPicker } from '@/components/channel_user_picker';
 import { hub_payload } from '@/lib/hub_envelope';
+import { Schedule_when_fields } from '@/components/schedule_when_fields';
+import { from_cron, local_timezone, to_cron, type Schedule, type When } from '@/lib/schedules';
 
 interface Input_spec {
 	name: string;
@@ -170,7 +172,8 @@ export function Run_in_realm_dialog({
 	scope,
 	slug,
 	realm: realm_prop,
-	prefill_from: prefill_prop,
+	prefill_from: prefill_given,
+	schedule = null,
 	on_close,
 }: {
 	scope: string;
@@ -187,8 +190,19 @@ export function Run_in_realm_dialog({
 	 * `null`/undefined = blank form (original behaviour).
 	 */
 	prefill_from?: Run_prefill | null;
+	/**
+	 * Schedule mode (PLAN-scheduled-runs.md): the same team inputs, plus a name and a "when"; saving creates the
+	 * schedule (or, with `existing`, updates it) instead of starting a run.
+	 */
+	schedule?: { existing?: Schedule | null; on_saved?: (s: Schedule) => void } | null;
 	on_close: () => void;
 }) {
+	const existing = schedule?.existing ?? null;
+	const prefill_prop = prefill_given ?? (existing ? { inputs: existing.inputs } : null);
+	const [sched_name, set_sched_name] = useState(existing?.name ?? '');
+	const [when, set_when] = useState<When>(() => (existing ? from_cron(existing.cron) : { kind: 'weekdays', time: '09:00' }));
+	const [timezone, set_timezone] = useState(existing?.timezone ?? local_timezone());
+	const [skip_overlap, set_skip_overlap] = useState(existing ? existing.overlap === 'skip' : true);
 	const auth_fetch = useOrgFetch();
 	// Callers rebuild these objects on every render (and pages re-render on each background
 	// refresh): key them on their values, or the form reloads and loses what was typed.
@@ -289,6 +303,10 @@ export function Run_in_realm_dialog({
 				set_submitting(false);
 				return;
 			}
+			if (schedule) {
+				await save_schedule(inputs);
+				return;
+			}
 			const payload: Record<string, unknown> = { team_id, inputs };
 			if (run_name.trim()) payload.run_name = run_name.trim();
 			if (workspace_path.trim()) payload.workspace_path = workspace_path.trim();
@@ -327,11 +345,26 @@ export function Run_in_realm_dialog({
 		}
 	}
 
+	/** Creates the schedule (or updates `existing`) with these inputs. */
+	async function save_schedule(inputs: Record<string, unknown>) {
+		if (!sched_name.trim()) { set_error('Give the schedule a name.'); return; }
+		const common = { name: sched_name.trim(), inputs, cron: to_cron(when), timezone, overlap: skip_overlap ? 'skip' : 'allow' };
+		const res = await auth_fetch(existing ? '/v1/schedules/update' : '/v1/schedules/create', {
+			method: 'POST',
+			body: JSON.stringify(existing ? { schedule_id: existing.schedule_id, ...common } : { realm_id: realm.id, team_id, ...common }),
+		});
+		const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: { message?: string } };
+		if (!data.ok) { set_error(api_error_message(data)); return; }
+		const saved = hub_payload<Schedule>(data);
+		if (saved) schedule?.on_saved?.(saved);
+		on_close();
+	}
+
 	return (
 		<div
 			role="dialog"
 			aria-modal="true"
-			aria-label={`Run ${team_label} in a realm`}
+			aria-label={schedule ? `Schedule ${team_label} in a realm` : `Run ${team_label} in a realm`}
 			className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-900/50 p-0 sm:items-center sm:p-6"
 			onClick={(e) => {
 				if (e.target === e.currentTarget) on_close();
@@ -341,7 +374,7 @@ export function Run_in_realm_dialog({
 				<header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
 					<div className="min-w-0">
 						<p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300" data-testid="run-in-realm-banner">
-							Run in realm: <span className="normal-case">{realm.name || realm.slug}</span>
+							{schedule ? (existing ? 'Edit schedule in realm' : 'Schedule in realm') : 'Run in realm'}: <span className="normal-case">{realm.name || realm.slug}</span>
 						</p>
 						<p className="mt-0.5 truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
 							{team_label}
@@ -370,6 +403,27 @@ export function Run_in_realm_dialog({
 
 				<div className="flex-1 overflow-y-auto px-5 py-4">
 						<div className="grid gap-4">
+							{schedule ? (
+								<>
+									<label className="block">
+										<span className="text-[10px] font-semibold uppercase text-slate-400">Schedule name</span>
+										<input
+											type="text"
+											aria-label="Schedule name"
+											value={sched_name}
+											onChange={(e) => set_sched_name(e.target.value)}
+											placeholder="Nightly parse"
+											className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+										/>
+									</label>
+									<Schedule_when_fields when={when} timezone={timezone} on_when={set_when} on_timezone={set_timezone} />
+									<label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200">
+										<input type="checkbox" checked={skip_overlap} onChange={(e) => set_skip_overlap(e.target.checked)} className="mt-0.5" />
+										<span>Skip a time while the last run is still going</span>
+									</label>
+									<p className="text-[11px] text-slate-500">Runs start as {existing ? 'the schedule’s owner' : 'you'}, in this realm, on an online daemon that has the team. With no daemon online, a time waits up to 10 minutes, then is missed.</p>
+								</>
+							) : (
 							<div className="grid gap-4 sm:grid-cols-2">
 								<label className="block">
 									<span className="text-[10px] font-semibold uppercase text-slate-400">
@@ -396,6 +450,7 @@ export function Run_in_realm_dialog({
 									/>
 								</label>
 							</div>
+							)}
 
 							<div>
 								<p className="text-[10px] font-semibold uppercase text-slate-400">Team inputs</p>
@@ -534,13 +589,14 @@ export function Run_in_realm_dialog({
 								/>
 							</label>
 
-							{error ? (
-								<p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-									{error}
-								</p>
-							) : null}
 						</div>
 				</div>
+				{/* By the buttons, so it's seen whatever the form's scroll. */}
+				{error ? (
+					<p role="alert" className="mx-5 mb-1 mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+						{error}
+					</p>
+				) : null}
 
 				<footer className="flex items-center justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
 						<button
@@ -565,7 +621,7 @@ export function Run_in_realm_dialog({
 							onClick={() => void submit()}
 							className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-800 disabled:opacity-50"
 						>
-							{submitting ? 'Starting…' : 'Start run'}
+							{schedule ? (submitting ? 'Saving…' : existing ? 'Save schedule' : 'Create schedule') : submitting ? 'Starting…' : 'Start run'}
 						</button>
 				</footer>
 			</div>
