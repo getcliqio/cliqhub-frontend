@@ -61,6 +61,7 @@ describe('Run_in_realm_dialog — schedule mode', () => {
 		expect(screen.queryByPlaceholderText('/path/on/daemon')).toBeNull();
 		expect(screen.getByRole('list', { name: 'Next runs' }).querySelectorAll('li')).toHaveLength(5);
 
+		expect((screen.getByRole('checkbox', { name: /Start a run even if/ }) as HTMLInputElement).checked).toBe(false);
 		fireEvent.change(screen.getByLabelText('Schedule name'), { target: { value: 'Nightly parse' } });
 		fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: 'daily' } });
 		fireEvent.change(screen.getByLabelText('At'), { target: { value: '02:15' } });
@@ -84,7 +85,7 @@ describe('Run_in_realm_dialog — schedule mode', () => {
 		expect((screen.getByLabelText('Schedule name') as HTMLInputElement).value).toBe('Hourly');
 		expect((screen.getByLabelText('At minute') as HTMLInputElement).value).toBe('30');
 		await waitFor(() => expect(screen.getByText('claim_id').closest('label')!.querySelector('input')!.value).toBe('X-9'));
-		expect((screen.getByRole('checkbox', { name: /Skip a time/ }) as HTMLInputElement).checked).toBe(false);
+		expect((screen.getByRole('checkbox', { name: /Start a run even if/ }) as HTMLInputElement).checked).toBe(true);
 
 		auth_fetch.mockResolvedValueOnce({ json: async () => ({ ok: false, error: { message: 'Only its owner or a realm admin may change this schedule' } }) });
 		fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));

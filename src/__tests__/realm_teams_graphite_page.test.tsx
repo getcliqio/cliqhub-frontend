@@ -217,6 +217,16 @@ describe('Realm teams page', () => {
 		expect(screen.queryByTestId('where')).toBeNull();
 	});
 
+	it('Schedule, left of Run, links to a new schedule for this team; none for a CLI-installed team', async () => {
+		route_fetch();
+		render_page();
+		const fd = await screen.findByTestId('team-@cliq/feature-dev-js');
+		const link = within(fd).getByRole('link', { name: 'Schedule' });
+		expect(link).toHaveAttribute('href', '/o/measureone/realms/prod-us/schedules?new=cliq%2Ffeature-dev-js');
+		expect(link.compareDocumentPosition(within(fd).getByRole('button', { name: 'Run' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(within(screen.getByTestId('team-@sapan/scratch')).queryByRole('link', { name: 'Schedule' })).toBeNull();
+	});
+
 	it("install drawer searches the org's Teams list and adds with one write", async () => {
 		const calls = route_fetch();
 		render_page();

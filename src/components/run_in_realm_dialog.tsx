@@ -202,7 +202,7 @@ export function Run_in_realm_dialog({
 	const [sched_name, set_sched_name] = useState(existing?.name ?? '');
 	const [when, set_when] = useState<When>(() => (existing ? from_cron(existing.cron) : { kind: 'weekdays', time: '09:00' }));
 	const [timezone, set_timezone] = useState(existing?.timezone ?? local_timezone());
-	const [skip_overlap, set_skip_overlap] = useState(existing ? existing.overlap === 'skip' : true);
+	const [allow_overlap, set_allow_overlap] = useState(existing ? existing.overlap === 'allow' : false);
 	const auth_fetch = useOrgFetch();
 	// Callers rebuild these objects on every render (and pages re-render on each background
 	// refresh): key them on their values, or the form reloads and loses what was typed.
@@ -348,7 +348,7 @@ export function Run_in_realm_dialog({
 	/** Creates the schedule (or updates `existing`) with these inputs. */
 	async function save_schedule(inputs: Record<string, unknown>) {
 		if (!sched_name.trim()) { set_error('Give the schedule a name.'); return; }
-		const common = { name: sched_name.trim(), inputs, cron: to_cron(when), timezone, overlap: skip_overlap ? 'skip' : 'allow' };
+		const common = { name: sched_name.trim(), inputs, cron: to_cron(when), timezone, overlap: allow_overlap ? 'allow' : 'skip' };
 		const res = await auth_fetch(existing ? '/v1/schedules/update' : '/v1/schedules/create', {
 			method: 'POST',
 			body: JSON.stringify(existing ? { schedule_id: existing.schedule_id, ...common } : { realm_id: realm.id, team_id, ...common }),
@@ -379,7 +379,7 @@ export function Run_in_realm_dialog({
 						<p className="mt-0.5 truncate font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
 							{team_label}
 						</p>
-						{prefill_from ? (
+						{prefill_from && !existing ? (
 							<p
 								data-testid="prefill-source-hint"
 								className="mt-2 inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200"
@@ -388,7 +388,7 @@ export function Run_in_realm_dialog({
 								{prefill_from.source_run_id
 									? <> from run <span className="font-mono">{prefill_from.source_run_id.slice(0, 8)}</span></>
 									: null}
-								— tweak before starting.
+								{schedule ? '— tweak before saving.' : '— tweak before starting.'}
 							</p>
 						) : null}
 					</div>
@@ -418,8 +418,8 @@ export function Run_in_realm_dialog({
 									</label>
 									<Schedule_when_fields when={when} timezone={timezone} on_when={set_when} on_timezone={set_timezone} />
 									<label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200">
-										<input type="checkbox" checked={skip_overlap} onChange={(e) => set_skip_overlap(e.target.checked)} className="mt-0.5" />
-										<span>Skip a time while the last run is still going</span>
+										<input type="checkbox" checked={allow_overlap} onChange={(e) => set_allow_overlap(e.target.checked)} className="mt-0.5" />
+										<span>Start a run even if the last one is still running</span>
 									</label>
 									<p className="text-[11px] text-slate-500">Runs start as {existing ? 'the schedule’s owner' : 'you'}, in this realm, on an online daemon that has the team. With no daemon online, a time waits up to 10 minutes, then is missed.</p>
 								</>

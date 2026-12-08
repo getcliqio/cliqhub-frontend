@@ -9,7 +9,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { AlertTriangle, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Play, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { find_tree_node, Sub_teams_button, Team_cell, Teams_search, Teams_table } from '@/components/graphite/g_teams_table';
 import { useAuthFetch } from '@/lib/auth_context';
 import { Team_avatar } from '@/pages/teams/teams_graphite_page';
@@ -262,9 +262,14 @@ export function Component() {
 								},
 								{ id: 'last_run', head: 'Last run', td_class: 'whitespace-nowrap text-[var(--g-ink-2)]', cell: (r) => (r.last_run_at ? relative_time(r.last_run_at) : 'never') },
 								{
-									id: 'actions', head: null, th_class: 'w-[140px]', td_class: 'text-right',
+									id: 'actions', head: null, th_class: 'w-[220px]', td_class: 'text-right',
 									cell: (r) => (
 										<>
+											{r.scope && r.in_team_list && r.team_id ? (
+												runnable.ok
+													? <Link to={`${base}/schedules?new=${encodeURIComponent(`${r.scope}/${r.slug}`)}`} onClick={(e) => e.stopPropagation()} title="Run this team on a schedule" className={`${ROW_ACTION_CLS} mr-2 inline-flex items-center gap-1`}><CalendarClock aria-hidden className="h-3 w-3" />Schedule</Link>
+													: <span aria-disabled="true" title={runnable.reason ?? undefined} className={`${ROW_ACTION_CLS} ${GATED} mr-2 inline-flex cursor-not-allowed items-center gap-1 opacity-50`}><CalendarClock aria-hidden className="h-3 w-3" />Schedule</span>
+											) : null}
 											{r.scope && r.in_team_list ? <button type="button" disabled={!runnable.ok} title={runnable.reason ?? undefined} onClick={(e) => { e.stopPropagation(); set_running(r); }} className={`${ROW_ACTION_CLS} ${GATED} inline-flex items-center gap-1`}><Play aria-hidden className="h-3 w-3" />Run</button> : null}
 											{!r.in_team_list && r.team_id ? <button type="button" disabled={busy !== null || !manage.ok} title={manage.reason ?? undefined} onClick={(e) => { e.stopPropagation(); void add(r); }} className={`${ROW_ACTION_CLS} ${GATED}`}>Add to realm</button> : null}
 										</>
