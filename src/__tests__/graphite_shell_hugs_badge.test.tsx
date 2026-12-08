@@ -1,6 +1,6 @@
-/** Graphite shell: the HUGs badge counts the Hugs waiting on the person in the org on screen (PLAN-gethugs-partner-ux.md §1). */
+/** Graphite shell: HUGs gets a violet dot (never a count) when Hugs wait on the person in the org on screen (PLAN-gethugs-partner-ux.md §1). */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { gs_response, multi_org_overview, ORG_A, ORG_B } from './fixtures_overview';
 import { LAST_ORG_KEY } from '@/lib/view_scope';
@@ -39,13 +39,14 @@ afterEach(() => { vi.restoreAllMocks(); });
 const slug = () => multi_org_overview().orgs.find((o) => o.id === ORG_A)!.slug;
 
 describe('Graphite shell — the HUGs badge', () => {
-	it('asks Core for the org on screen and shows the count on HUGs', async () => {
+	it('asks Core for the org on screen and puts a violet dot on HUGs, with no count', async () => {
 		render_at(`/teams?org=${slug()}`);
-		await waitFor(() => expect(screen.getByRole('link', { name: /HUGs/ })).toHaveTextContent('3'));
+		await waitFor(() => expect(within(screen.getByRole('link', { name: /HUGs/ })).getByTestId('nav-waiting')).toHaveAccessibleName('HUGs are waiting on you'));
+		expect(screen.getByRole('link', { name: /HUGs/ })).not.toHaveTextContent(/\d/);
 		expect(asked[0]).toEqual({ unanswered: true, org_id: ORG_A, limit: 1 });
 	});
 
-	it('nothing waiting, or getHugs not reachable (total null): no badge', async () => {
+	it('nothing waiting, or getHugs not reachable (total null): no dot', async () => {
 		waiting = { total: 0, items: [] };
 		const { unmount } = render_at(`/teams?org=${slug()}`);
 		await waitFor(() => expect(asked.length).toBeGreaterThan(0));

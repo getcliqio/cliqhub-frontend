@@ -3,7 +3,7 @@
  * `summary: true`). The realm itself has no overview page: it opens on Teams.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { inbox as base_inbox, overview_for_realm } from './fixtures_realm';
 import type { Realm_inbox_data, Realm_summary } from '@/lib/realm_inbox';
@@ -103,38 +103,52 @@ describe('Realm layout', () => {
 		expect(screen.getByText('page')).toBeInTheDocument();
 	});
 
-	it('left nav, in order: Teams, Runs, Schedules, Daemons, Agents, Notifications, Settings — signals, never counts', async () => {
+	it('left nav, in order: Teams, Runs, Schedules, Daemons, Agents, Notifications, Settings — the attention mark only on Agents, never counts', async () => {
 		route_fetch(inbox());
 		render_layout();
 		await screen.findByRole('heading', { name: 'Prod US' });
 		expect(within(nav()).getAllByRole('link').map((l) => l.getAttribute('data-testid'))).toEqual(['go-teams', 'go-runs', 'go-schedules', 'go-daemons', 'go-agents', 'go-notifications', 'go-settings']);
-		// A team is missing agent config; a run failed; daemons are online. (What needs you is in getHugs.)
-		expect(within(screen.getByTestId('go-teams')).getByTestId('nav-attention')).toHaveAccessibleName('1 team is missing agent config');
-		expect(within(screen.getByTestId('go-runs')).getByTestId('nav-attention')).toHaveAccessibleName('1 failed in the last 24h');
+		// A team is missing agent config (marked on Agents only); a run failed (no marker); daemons are online.
+		expect(within(screen.getByTestId('go-agents')).getByTestId('nav-attention')).toHaveAccessibleName('Needs your attention: a team is missing agent config');
+		expect(within(screen.getByTestId('go-teams')).queryByTestId('nav-attention')).toBeNull();
+		expect(within(screen.getByTestId('go-runs')).queryByTestId('nav-attention')).toBeNull();
 		expect(within(screen.getByTestId('go-daemons')).getByTestId('nav-dot-ok')).toHaveAccessibleName('2 online');
 		expect(within(screen.getByTestId('go-settings')).queryByTestId('nav-attention')).toBeNull();
 		expect(nav()).not.toHaveTextContent(/\d/);
 		expect(screen.getByTestId('go-teams')).toHaveAttribute('aria-current', 'page');
 	});
 
-	it('quiet realm: runs going → green dot on Runs; no daemon online → grey dot; only member → ⚠ on Settings', async () => {
+	it('Agents is marked when an agent in use here misses keys, even with no team missing agent config', async () => {
+		route_fetch(inbox({}, { teams: { ...SUMMARY.teams!, missing_agents: 0 }, agents: { not_ready: ['claude-api'] } }));
+		render_layout();
+		await screen.findByRole('heading', { name: 'Prod US' });
+		expect(await within(screen.getByTestId('go-agents')).findByTestId('nav-attention')).toHaveAccessibleName('Needs your attention: claude-api is missing keys here');
+		expect(within(screen.getByTestId('go-teams')).queryByTestId('nav-attention')).toBeNull();
+	});
+
+	it('quiet realm: runs going and only member → no markers on Runs or Settings; no daemon online → grey dot', async () => {
 		route_fetch(inbox({ counts: { ...QUIET, running: 2 } }, { teams: { ...SUMMARY.teams!, missing_agents: 0 }, daemons: { ...SUMMARY.daemons!, online: 0 }, people: { ...SUMMARY.people!, total: 1 } }));
 		render_layout();
 		await screen.findByRole('heading', { name: 'Prod US' });
 		expect(within(screen.getByTestId('go-teams')).queryByTestId('nav-attention')).toBeNull();
-		expect(within(screen.getByTestId('go-runs')).getByTestId('nav-dot-ok')).toHaveAccessibleName('2 running');
+		expect(within(screen.getByTestId('go-runs')).queryByRole('img')).toBeNull();
+		expect(within(screen.getByTestId('go-agents')).queryByTestId('nav-attention')).toBeNull();
 		expect(within(screen.getByTestId('go-daemons')).getByTestId('nav-dot-off')).toHaveAccessibleName('No daemon online');
-		expect(within(screen.getByTestId('go-settings')).getByTestId('nav-attention')).toBeInTheDocument();
+		expect(within(screen.getByTestId('go-settings')).queryByTestId('nav-attention')).toBeNull();
 		expect(screen.queryByText(/No daemon available/)).toBeNull();
 		expect(screen.queryByText(/Connect/)).toBeNull();
 	});
 
-	it('Teams list: what needs you sits on top, with a way to fix it', async () => {
-		route_fetch(inbox());
-		const slug = render_layout();
-		const line = await screen.findByTestId('attention');
-		expect(line).toHaveTextContent('1 team is missing agent config — an agent it uses isn’t set up in your org.');
-		expect(within(line).getByRole('link', { name: 'Set up agents' })).toHaveAttribute('href', `/o/measureone/realms/${slug}/agents`);
+	it('no attention banners: none on the Teams list (missing agent config), none on Settings (only member)', async () => {
+		route_fetch(inbox({}, { people: { ...SUMMARY.people!, total: 1 } }));
+		render_layout();
+		await screen.findByRole('heading', { name: 'Prod US' });
+		expect(screen.queryByText(/missing agent config/)).toBeNull();
+		cleanup();
+		route_fetch(inbox({}, { people: { ...SUMMARY.people!, total: 1 } }));
+		render_layout('/o/measureone/realms/prod-us/settings');
+		await screen.findByRole('heading', { name: 'Prod US' });
+		expect(screen.queryByText(/only member/)).toBeNull();
 	});
 
 	it('the open run is nested under Runs (only while open); the section link goes back to the list', async () => {
@@ -150,15 +164,13 @@ describe('Realm layout', () => {
 		// Under Runs, before Daemons.
 		expect(screen.getByTestId('go-runs').compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(item.compareDocumentPosition(screen.getByTestId('go-daemons')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		// The teams attention line is for the teams list only.
-		expect(screen.queryByTestId('attention')).toBeNull();
 	});
 
 	it('in Settings, the nav lists only the sections (Settings marked); its parts are vertical tabs on the page', async () => {
 		route_fetch(inbox());
 		const slug = render_layout('/o/measureone/realms/prod-us/settings?section=a2a');
 		await screen.findByRole('heading', { name: 'Prod US' });
-		expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Teams!', 'Runs!', 'Schedules', 'Daemons', 'Agents!', 'Notifications', 'Settings']);
+		expect(within(nav()).getAllByRole('link').map((l) => l.textContent)).toEqual(['Teams', 'Runs', 'Schedules', 'Daemons', 'Agents', 'Notifications', 'Settings']);
 		expect(screen.getByTestId('go-settings')).toHaveAttribute('aria-current', 'page');
 		expect(screen.getByTestId('go-notifications')).not.toHaveAttribute('aria-current');
 		expect(screen.getByTestId('go-agents')).toHaveAttribute('href', `/o/measureone/realms/${slug}/agents`);

@@ -81,7 +81,7 @@ describe('Graphite shell — collapsible sidebar', () => {
 		const hugs = screen.getByRole('link', { name: 'HUGs' });
 		expect(hugs.getAttribute('title')).toBe('HUGs');
 		expect(rail.contains(hugs)).toBe(true);
-		expect(screen.queryByTestId('rail-badge')).toBeNull();
+		expect(screen.queryByTestId('rail-waiting')).toBeNull();
 		expect(screen.getByRole('link', { name: 'Dashboard' })).toBeTruthy();
 		// the org switcher shrinks to the org chip and still opens
 		const sw = screen.getByTestId('view-switcher');

@@ -78,18 +78,6 @@ export function Org_chip({ org, size = 20 }: { org: Pick<Overview_org, 'slug' | 
 	);
 }
 
-export function Count_badge({ value, tone = 'warn', label }: { value: number; tone?: 'warn' | 'muted'; label?: string }) {
-	if (!value) return null;
-	const cls = tone === 'warn'
-		? 'bg-[var(--g-warn)] text-[var(--g-on-color)]'
-		: 'border border-[var(--g-line)] bg-[var(--g-soft)] text-[var(--g-ink-3)]';
-	return (
-		<span className={`ml-auto inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5 ${cls}`} aria-label={label}>
-			{value > 99 ? '99+' : value}
-		</span>
-	);
-}
-
 export function Realm_dot({ realm }: { realm: Overview_realm }) {
 	const { online, total } = realm.daemons;
 	const tone = total === 0 ? 'var(--g-line)' : online === 0 ? 'var(--g-bad)' : online < total ? 'var(--g-warn)' : 'var(--g-ok)';
@@ -280,7 +268,8 @@ interface Nav_item {
 	label: string;
 	icon: LucideIcon;
 	end?: boolean;
-	badge?: number;
+	/** Set when something is waiting there: a violet dot (as on the bell), this its tooltip. Never a count. */
+	waiting?: string;
 	/** Set when the link's place depends on `?tab=` (NavLink only matches the path). */
 	active?: boolean;
 }
@@ -288,7 +277,7 @@ interface Nav_item {
 function Side_link({ item, compact = false }: { item: Nav_item; compact?: boolean }) {
 	const Icon = item.icon;
 	if (compact) {
-		const label = item.badge ? `${item.label} (${item.badge})` : item.label;
+		const label = item.waiting ? `${item.label} — ${item.waiting}` : item.label;
 		return (
 			<NavLink
 				to={item.to}
@@ -304,11 +293,7 @@ function Side_link({ item, compact = false }: { item: Nav_item; compact?: boolea
 				{({ isActive }) => (
 					<>
 						<Icon aria-hidden className={`h-4 w-4 ${(item.active ?? isActive) ? 'text-[var(--g-acc)]' : 'opacity-70'}`} strokeWidth={1.8} />
-						{item.badge ? (
-							<span aria-hidden className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[var(--g-warn)] px-1 text-center text-[9.5px] font-bold leading-4 text-[var(--g-on-color)]" data-testid="rail-badge">
-								{item.badge > 99 ? '99+' : item.badge}
-							</span>
-						) : null}
+						{item.waiting ? <span aria-hidden className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--g-bg)] bg-[var(--g-acc)]" data-testid="rail-waiting" /> : null}
 					</>
 				)}
 			</NavLink>
@@ -328,7 +313,7 @@ function Side_link({ item, compact = false }: { item: Nav_item; compact?: boolea
 				<>
 					<Icon aria-hidden className={`h-4 w-4 shrink-0 ${(item.active ?? isActive) ? 'text-[var(--g-acc)]' : 'opacity-70'}`} strokeWidth={1.8} />
 					<span className="truncate">{item.label}</span>
-					{item.badge ? <Count_badge value={item.badge} /> : null}
+					{item.waiting ? <span role="img" aria-label={item.waiting} title={item.waiting} className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--g-acc)]" data-testid="nav-waiting" /> : null}
 				</>
 			)}
 		</NavLink>
@@ -376,23 +361,20 @@ function Bell_menu({ data, scope, multi_org }: { data: Overview_data | null; sco
 		set_open((v) => !v);
 	}
 
-	const label = count ? `Notifications (${summary?.capped ? `${count}+` : count} new)` : 'Notifications';
+	const label = count ? 'Notifications (new)' : 'Notifications';
 	return (
 		<div className="relative" ref={ref}>
 			<button type="button" onClick={toggle} aria-label={label} title={label} aria-expanded={open} data-testid="bell"
 				className={`relative grid h-8 w-8 place-items-center rounded-lg border text-[var(--g-ink-2)] hover:text-[var(--g-ink)] ${open ? 'border-[var(--g-acc-line)] bg-[var(--g-soft)]' : 'border-[var(--g-line)]'}`}>
 				<Bell className="h-3.5 w-3.5" aria-hidden />
 				{count ? (
-					<span className="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full border-2 border-[var(--g-bg)] bg-[var(--g-acc)] px-1 text-center text-[10px] font-bold leading-[14px] text-[var(--g-on-acc)]" data-testid="bell-count">
-						{summary?.capped ? `${count}+` : count}
-					</span>
+					<span aria-hidden className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-[var(--g-bg)] bg-[var(--g-acc)]" data-testid="bell-new" />
 				) : null}
 			</button>
 			{open ? (
 				<div role="dialog" aria-label="Latest notifications" className="absolute right-0 top-10 z-50 w-[440px] overflow-hidden rounded-xl border border-[var(--g-line-strong)] bg-[var(--g-pop)] shadow-[var(--g-pop-shadow)]">
 					<div className="flex items-center gap-2 border-b border-[var(--g-line)] px-3.5 py-3">
 						<b className="text-[14px] font-semibold">Notifications</b>
-						{count ? <span className="text-[12px] text-[var(--g-ink-3)]">{count}{summary?.capped ? '+' : ''} new</span> : null}
 					</div>
 					{latest.length ? latest.map((i) => (
 						<Inbox_row key={i.id} item={i} compact is_new={i.at > seen_at_open} show_realm_org={false}
@@ -530,7 +512,7 @@ export function Graphite_shell({ children, data, title, actions, current_realm_i
 		{ to: view_href('/realms', scope, multi_org), label: 'Realms', icon: Layers },
 	];
 	const teams_item: Nav_item = { to: view_href('/teams', scope, multi_org), label: 'Teams', icon: UsersRound };
-	const hugs_item: Nav_item = { to: view_href('/hugs', scope, multi_org), label: 'HUGs', icon: UserRoundCheck, badge: unanswered ?? undefined };
+	const hugs_item: Nav_item = { to: view_href('/hugs', scope, multi_org), label: 'HUGs', icon: UserRoundCheck, waiting: unanswered ? 'HUGs are waiting on you' : undefined };
 	const is_org_admin = view_org?.role === 'owner' || view_org?.role === 'admin';
 	// Members, Notifications and Org settings are views of the org page (`?tab=`): only the one open is current.
 	const org_tab = view_org && location.pathname === `/orgs/${view_org.id}` ? (new URLSearchParams(location.search).get('tab') ?? 'members') : null;

@@ -152,10 +152,12 @@ describe('Inbox · events', () => {
 describe('Bell', () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	it('shows the new count and the latest, with a Fix channel link for delivery problems', async () => {
+	it('shows a new-dot (never a count) and the latest, with a Fix channel link for delivery problems', async () => {
 		route_fetch();
 		render_page();
-		expect(await screen.findByTestId('bell-count')).toHaveTextContent('3');
+		expect(await screen.findByTestId('bell-new')).toBeInTheDocument();
+		expect(screen.getByTestId('bell')).toHaveAccessibleName('Notifications (new)');
+		expect(screen.getByTestId('bell')).not.toHaveTextContent(/\d/);
 		fireEvent.click(screen.getByTestId('bell'));
 		const pop = screen.getByRole('dialog', { name: 'Latest notifications' });
 		expect(within(pop).getByText('Title n1')).toBeInTheDocument();

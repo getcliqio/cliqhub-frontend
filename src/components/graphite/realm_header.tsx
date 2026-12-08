@@ -3,12 +3,12 @@
  *
  *   header    — the realm's name (the page's one big title), description (or "Add a description"),
  *               org.slug · created by · updated, Edit realm
- *   left nav  — Teams · Runs · Daemons · Settings, each with a signal instead of a count:
- *               ⚠ when something there needs you (Teams: a team missing agent config; Runs: a run
- *               waiting on you or failed in the last 24h; Settings: you're the only member),
- *               otherwise a green dot when runs are going / a daemon is online (grey: none online).
+ *   left nav  — Teams · Runs · Schedules · Daemons · Agents · Notifications · Settings. Never counts.
+ *               The attention mark (outlined "!") means only "needs your attention": on Agents, the Agents
+ *               page's own check (an agent a team here uses misses required keys here) or a team naming an
+ *               agent the org doesn't have. Daemons has a status dot (green: one online; grey: none).
  *               The open run / team / daemon is nested under its section; Settings lists its parts.
- *   content   — the page; a section's "needs attention" line sits at its top.
+ *   content   — the page (no attention banners: Realm › Agents says what's missing and how to fix it).
  *
  * Data: `realm_inbox/get { summary: true }` (last result kept per realm so moving between pages
  * doesn't flash). Edit realm is a side panel that saves name and description in one `realms/update`.
@@ -25,6 +25,7 @@ import { REALM_HEALTH_LABEL, type Realm_health, type Realm_inbox_data } from '@/
 import { realm_path } from '@/lib/realm_url';
 import { G_PRIMARY } from '@/components/graphite/g_agents';
 import { ROW_ACTION_CLS } from '@/components/graphite/g_kinds';
+import { Attention_mark } from '@/components/graphite/attention_mark';
 import { Secret_reveal } from '@/components/graphite/g_secret';
 import { Team_avatar } from '@/pages/teams/teams_graphite_page';
 import type { Realm_created_state } from '@/pages/realms/new_realm_page';
@@ -97,10 +98,6 @@ const SECTION_OF: Record<string, Section> = {
 	teams: 'teams', runs: 'runs', schedules: 'schedules', settings: 'settings', agents: 'agents', notifications: 'notifications', daemons: 'daemons', workspaces: 'daemons',
 };
 
-function Attention({ count, title }: { count: boolean; title: string }) {
-	if (!count) return null;
-	return <span role="img" aria-label={title} title={title} className="ml-auto grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[var(--g-warn)] text-[11px] font-extrabold text-[#2a1d00]" data-testid="nav-attention">!</span>;
-}
 function Dot({ tone, title }: { tone: 'ok' | 'off'; title: string }) {
 	return <span role="img" aria-label={title} title={title} className="ml-auto h-2 w-2 shrink-0 rounded-full" style={{ background: tone === 'ok' ? 'var(--g-ok)' : 'var(--g-ink-3)' }} data-testid={`nav-dot-${tone}`} />;
 }
@@ -125,7 +122,6 @@ export function Realm_header({ org_slug, slug, realm = null, item = null, childr
 	const base = realm_path(org_slug, slug);
 	const sub = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1).split('/')[0] : '';
 	const current: Section | null = SECTION_OF[sub] ?? null;
-	const at_list = Boolean(current) && !item;
 	// Right after New realm: what was set up and the enrollment token — shown once.
 	const created = (location.state as Realm_created_state | null)?.created ?? null;
 	const dismiss_created = () => navigate(`${pathname}${search}`, { replace: true, state: null });
@@ -134,12 +130,11 @@ export function Realm_header({ org_slug, slug, realm = null, item = null, childr
 	const name = d?.realm.name || realm?.name || slug;
 	const online = s?.daemons?.online ?? realm?.daemons.online ?? null;
 	const missing = s?.teams?.missing_agents ?? 0;
-	// Open Hugs that reached you (a run awaiting input waits on one, so it isn't counted again).
-	// What's waiting on a person is in getHugs (PLAN-gethugs-step6-ui-link.md); here only runs count.
-	const need_you = 0;
-	const failed = d?.counts.failed_24h ?? 0;
-	const running = d?.counts.running ?? realm?.active_runs ?? 0;
-	const only_member = Boolean(s?.you.is_admin && s?.people && s.people.total <= 1);
+	const not_ready = s?.agents?.not_ready ?? [];
+	const agents_attention = not_ready.length === 1 ? `Needs your attention: ${not_ready[0]} is missing keys here`
+		: not_ready.length > 1 ? 'Needs your attention: agents are missing keys here'
+		: missing === 1 ? 'Needs your attention: a team is missing agent config'
+		: missing > 1 ? 'Needs your attention: teams are missing agent config' : null;
 
 	const link = (on: boolean, nested = false) => `flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-[13px] ${nested ? 'pl-6 text-[12.5px]' : ''} ${on ? 'bg-[var(--g-soft)] font-semibold text-[var(--g-ink)] shadow-[inset_2px_0_0_var(--g-acc)]' : 'text-[var(--g-ink-2)] hover:bg-[var(--g-soft)] hover:text-[var(--g-ink)]'}`;
 	const nested = (sec: Section) => (item && current === sec ? <span aria-current="page" className={`${link(true, true)} g-mono truncate`} data-testid="nav-item">{item}</span> : null);
@@ -166,17 +161,17 @@ export function Realm_header({ org_slug, slug, realm = null, item = null, childr
 			</header>
 			<div className="grid gap-6 px-7 py-6 lg:grid-cols-[190px_minmax(0,1fr)]">
 				<nav aria-label="Realm sections" className="flex flex-col gap-0.5 self-start" data-testid="realm-nav">
-					<Link to={`${base}/teams`} aria-current={current === 'teams' && !item ? 'page' : undefined} className={link(current === 'teams' && !item)} data-testid="go-teams">Teams<Attention count={missing > 0} title={`${missing} team${missing === 1 ? ' is' : 's are'} missing agent config`} /></Link>
+					<Link to={`${base}/teams`} aria-current={current === 'teams' && !item ? 'page' : undefined} className={link(current === 'teams' && !item)} data-testid="go-teams">Teams</Link>
 					{nested('teams')}
-					<Link to={`${base}/runs`} aria-current={current === 'runs' && !item ? 'page' : undefined} className={link(current === 'runs' && !item)} data-testid="go-runs">Runs{need_you + failed > 0 ? <Attention count title={[need_you ? `${need_you} need${need_you === 1 ? 's' : ''} you` : null, failed ? `${failed} failed in the last 24h` : null].filter(Boolean).join(' · ')} /> : running > 0 ? <Dot tone="ok" title={`${running} running`} /> : null}</Link>
+					<Link to={`${base}/runs`} aria-current={current === 'runs' && !item ? 'page' : undefined} className={link(current === 'runs' && !item)} data-testid="go-runs">Runs</Link>
 					{nested('runs')}
 					<Link to={`${base}/schedules`} aria-current={current === 'schedules' ? 'page' : undefined} className={link(current === 'schedules')} data-testid="go-schedules">Schedules</Link>
 					<Link to={`${base}/daemons`} aria-current={current === 'daemons' && !item ? 'page' : undefined} className={link(current === 'daemons' && !item)} data-testid="go-daemons">Daemons{online === null ? null : online > 0 ? <Dot tone="ok" title={`${online} online`} /> : <Dot tone="off" title="No daemon online" />}</Link>
 					{nested('daemons')}
-					<Link to={`${base}/agents`} aria-current={current === 'agents' && !item ? 'page' : undefined} className={link(current === 'agents' && !item)} data-testid="go-agents">Agents<Attention count={missing > 0} title={`${missing} team${missing === 1 ? ' is' : 's are'} missing agent config`} /></Link>
+					<Link to={`${base}/agents`} aria-current={current === 'agents' && !item ? 'page' : undefined} className={link(current === 'agents' && !item)} data-testid="go-agents">Agents{agents_attention ? <Attention_mark title={agents_attention} /> : null}</Link>
 					{/* Notifications and Settings show their parts as vertical tabs on their page. */}
 					<Link to={`${base}/notifications/channels`} aria-current={current === 'notifications' ? 'page' : undefined} className={link(current === 'notifications')} data-testid="go-notifications">Notifications</Link>
-					<Link to={`${base}/settings`} aria-current={current === 'settings' ? 'page' : undefined} className={link(current === 'settings')} data-testid="go-settings">Settings<Attention count={only_member} title="You’re the only member" /></Link>
+					<Link to={`${base}/settings`} aria-current={current === 'settings' ? 'page' : undefined} className={link(current === 'settings')} data-testid="go-settings">Settings</Link>
 				</nav>
 				<div className="min-w-0">
 					{created ? (
@@ -195,11 +190,6 @@ export function Realm_header({ org_slug, slug, realm = null, item = null, childr
 							) : <button type="button" onClick={dismiss_created} className={`${ROW_ACTION_CLS} w-fit`}>Dismiss</button>}
 						</div>
 					) : null}
-					{/* What needs you in this section, with a way to fix it. */}
-					{at_list && current === 'teams' && missing > 0 ? (
-						<Attention_line text={`${missing} team${missing === 1 ? ' is' : 's are'} missing agent config — an agent ${missing === 1 ? 'it uses' : 'they use'} isn’t set up in your org.`} to={`${base}/agents`} action="Set up agents" />
-					) : null}
-					{current === 'settings' && only_member ? <Attention_line text="You’re the only member." to={`${base}/settings`} action="Invite people" /> : null}
 					{children}
 				</div>
 			</div>
@@ -207,12 +197,4 @@ export function Realm_header({ org_slug, slug, realm = null, item = null, childr
 	);
 }
 
-function Attention_line({ text, to, action }: { text: string; to: string; action: string }) {
-	return (
-		<div className="mb-4 flex flex-wrap items-center gap-3 rounded-[10px] border border-[var(--g-warn-line,var(--g-line))] bg-[var(--g-warn-soft)] px-4 py-2.5 text-[13px]" role="status" data-testid="attention">
-			<span aria-hidden className="text-[var(--g-warn-text)]">⚠</span>
-			<span className="flex-1">{text}</span>
-			<Link to={to} className={ROW_ACTION_CLS}>{action}</Link>
-		</div>
-	);
-}
+

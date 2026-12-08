@@ -49,6 +49,8 @@ export interface Realm_summary {
 	daemons: { online: number; total: number; items: Array<{ id: string; name: string; status: string }>; truncated: boolean } | null;
 	/** One page of the realm's people (admins, then operators, then members). */
 	people: { total: number; offset: number; limit: number; by_role: Record<string, number>; items: Array<{ member_id: string; username: string | null; role: string; is_you: boolean }>; pending_invites: number | null } | null;
+	/** Agents a team here uses that miss required keys here (Realm › Agents' attention); absent or null when unknown. */
+	agents?: { not_ready: string[] } | null;
 	you: { role: string | null; is_admin: boolean };
 }
 
